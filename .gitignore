@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+*.env
+.ouro-*/config/
+.ouro-*/data/
+infrastructure/config/*.yaml
+!infrastructure/config/*.example.yaml
+.prompts
