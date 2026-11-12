@@ -1,0 +1,30 @@
+{
+  "name": "ouro-cli",
+  "version": "0.1.0",
+  "description": "Ouro setup and lifecycle CLI. Initial setup is separate from routine deployment (docs/5.Setup.md).",
+  "type": "module",
+  "bin": {
+    "ouro": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src",
+    "infrastructure"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "pg": "^8.13.1",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.0"
+  }
+}

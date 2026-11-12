@@ -1,0 +1,33 @@
+# Local development setup. Consumed by:
+#   ouro setup --config infrastructure/config/local.example.yaml --non-interactive
+# Never store credentials here. Local database credentials are generated into
+# <deploymentRoot>/config/secrets and all integration secrets stay outside Git.
+version: 1
+environment: local
+deploymentRoot: .ouro-local
+owner:
+  email: owner@example.com
+dashboard:
+  # null = local-only http://127.0.0.1:26925 (docs/5.Setup.md section 4.6)
+  domain: null
+  port: 26925
+database:
+  mode: local
+  name: ouro
+  user: ouro
+  image: postgres:16-alpine
+storage:
+  mode: local
+  quotaMB: 10240
+integrations:
+  slack:
+    enabled: false
+    socketMode: true
+    publicAlertChannels: false
+  notion:
+    enabled: false
+  grafana:
+    enabled: false
+    alertCallback: false
+hermes:
+  dataDir: hermes

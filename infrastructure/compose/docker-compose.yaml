@@ -1,0 +1,33 @@
+# Ouro-owned services. The setup CLI and later CI/CD reconciliation both use
+# these versioned definitions; the CLI never maintains a second service
+# definition (docs/5.Setup.md sections 4.5 and 7).
+#
+# This increment contains local PostgreSQL only. The Controller application,
+# dashboard, workers, Hermes runtime and Caddy join this file in later
+# increments; PostgreSQL is never published to a host port and remains on the
+# private network.
+name: ouro
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
+    profiles: ["local-db"]
+    restart: unless-stopped
+    env_file:
+      - ${OURO_CONFIG_DIR}/secrets/database.env
+    volumes:
+      - ${OURO_DATA_DIR}/postgres:/var/lib/postgresql/data
+    networks:
+      - ouro-private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+networks:
+  ouro-private:
+    name: ${COMPOSE_PROJECT_NAME:-ouro}-private
+    driver: bridge
+    internal: false

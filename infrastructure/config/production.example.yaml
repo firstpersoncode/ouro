@@ -1,0 +1,54 @@
+# Production setup template. Copy outside the Git working tree, edit values,
+# then run:
+#   ouro setup --config /opt/ouro/config/production.yaml --non-interactive
+# For database.mode=external, supply OURO_DB_PASSWORD in the environment.
+# Integration secrets must be created under config/secrets/integrations/ or
+# configured interactively with `ouro integrations configure` (later increment).
+version: 1
+environment: production
+deploymentRoot: /opt/ouro
+owner:
+  email: owner@example.com
+dashboard:
+  # Keep null for local-only dashboard access through SSH forwarding.
+  # A hostname requires DNS and inbound TCP 80/443 for Caddy HTTPS.
+  domain: null
+  port: 26925
+database:
+  # Local (Ouro-owned) PostgreSQL:
+  mode: local
+  name: ouro
+  user: ouro
+  image: postgres:16-alpine
+  # External PostgreSQL instead (mutually exclusive; no local DB is created):
+  # mode: external
+  # host: postgres.internal.example.com
+  # port: 5432
+  # name: ouro
+  # user: ouro
+  # tls: true
+storage:
+  # Local quota-limited attachment storage; offsite backups remain unavailable.
+  mode: local
+  quotaMB: 10240
+  # Shared S3-compatible storage instead:
+  # mode: s3
+  # endpoint: https://s3.example.com
+  # region: auto
+  # bucket: ouro-production
+integrations:
+  slack:
+    enabled: false
+    socketMode: true
+    # Private alert channels are the default. Set true only explicitly.
+    publicAlertChannels: false
+  notion:
+    enabled: false
+    # rootPageId: optional-documentation-root
+  grafana:
+    enabled: false
+    # url: https://grafana.client.example.com
+    # Alert delivery requires a separately reachable secured callback route.
+    alertCallback: false
+hermes:
+  dataDir: hermes
