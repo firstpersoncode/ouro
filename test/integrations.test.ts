@@ -20,7 +20,8 @@ test("Slack capability reporting maps granted scopes", () => {
   const capabilities = slackCapabilitiesFromScopes(["chat:write", "files:read"]);
   assert.equal(capabilities.messaging, true);
   assert.equal(capabilities.fileImport, true);
-  assert.equal(capabilities.channelProvisioning, false);
+  assert.equal(capabilities.privateChannelProvisioning, false);
+  assert.equal(capabilities.publicChannelProvisioning, false);
 });
 
 test("Slack validation reports granted scopes from auth.test", async () => {
@@ -29,7 +30,8 @@ test("Slack validation reports granted scopes from auth.test", async () => {
   const result = await validateSlackConnection("xoxb-secret", fetchImpl);
   assert.equal(result.ok, true);
   assert.deepEqual(result.capabilities?.scopes, ["chat:write", "channels:manage"]);
-  assert.equal(result.capabilities?.channelProvisioning, true);
+  assert.equal(result.capabilities?.publicChannelProvisioning, true);
+  assert.equal(result.capabilities?.privateChannelProvisioning, false);
 });
 
 test("Slack validation fails when auth.test reports an error", async () => {

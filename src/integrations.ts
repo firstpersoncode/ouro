@@ -12,7 +12,10 @@ type FetchLike = typeof fetch;
 export interface SlackCapabilities {
   messaging: boolean;
   fileImport: boolean;
-  channelProvisioning: boolean;
+  /** Private channels require `groups:write`. */
+  privateChannelProvisioning: boolean;
+  /** Public channels require `channels:manage`. */
+  publicChannelProvisioning: boolean;
   scopes: string[];
 }
 
@@ -35,7 +38,8 @@ export interface GrafanaValidationResult {
 const requiredScopesFor = {
   messaging: ["chat:write"],
   fileImport: ["files:read"],
-  channelProvisioning: ["channels:manage", "groups:write"],
+  privateChannelProvisioning: ["groups:write"],
+  publicChannelProvisioning: ["channels:manage"],
 } as const;
 
 export function slackCapabilitiesFromScopes(scopes: string[]): SlackCapabilities {
@@ -44,7 +48,8 @@ export function slackCapabilitiesFromScopes(scopes: string[]): SlackCapabilities
   return {
     messaging: any(requiredScopesFor.messaging),
     fileImport: any(requiredScopesFor.fileImport),
-    channelProvisioning: any(requiredScopesFor.channelProvisioning),
+    privateChannelProvisioning: any(requiredScopesFor.privateChannelProvisioning),
+    publicChannelProvisioning: any(requiredScopesFor.publicChannelProvisioning),
     scopes,
   };
 }
@@ -166,9 +171,27 @@ export async function validateIntegrations(
     if (!result.ok) throw new Error(`Slack validation failed: ${result.message}`);
     if (result.capabilities) {
       const capabilities = result.capabilities;
+      const channelCapability =
+        capabilities.publicChannelProvisioning && capabilities.privateChannelProvisioning
+          ? "public and private"
+          : capabilities.publicChannelProvisioning
+            ? "public"
+            : capabilities.privateChannelProvisioning
+              ? "private"
+              : "none";
       results.push(
-        `Slack connected. Messaging: ${capabilities.messaging ? "yes" : "no"}, file import: ${capabilities.fileImport ? "yes" : "no"}, channel provisioning: ${capabilities.channelProvisioning ? "yes" : "no"}.`,
+        `Slack connected. Messaging: ${capabilities.messaging ? "yes" : "no"}, file import: ${capabilities.fileImport ? "yes" : "no"}, channel provisioning: ${channelCapability}.`,
       );
+      if (config.integrations.slack.publicAlertChannels && !capabilities.publicChannelProvisioning) {
+        results.push(
+          "Slack is configured to create public alert channels but lacks channels:write; alert channel creation will be unavailable.",
+        );
+      }
+      if (!config.integrations.slack.publicAlertChannels && !capabilities.privateChannelProvisioning) {
+        results.push(
+          "Slack is configured to create private alert channels but lacks groups:write; alert channel creation will be unavailable.",
+        );
+      }
       if (capabilities.scopes.length) results.push(`Slack granted scopes: ${capabilities.scopes.join(", ")}.`);
     }
   }

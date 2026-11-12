@@ -81,6 +81,12 @@ test("backup retention and Slack channel mapping are validated", () => {
   config.backup = { retentionDays: 0 };
   assert.throws(() => validateConfig(config), /backup\.retentionDays/);
 
+  const configWithBadBackupType = localFallbackConfig("local", "owner@example.com") as unknown as {
+    backup: string;
+  };
+  configWithBadBackupType.backup = "invalid";
+  assert.throws(() => validateConfig(configWithBadBackupType), /backup must be a mapping/);
+
   const configWithMapping = localFallbackConfig("local", "owner@example.com");
   configWithMapping.integrations.slack.channelMapping = ["C1", ""];
   assert.throws(() => validateConfig(configWithMapping), /channelMapping/);

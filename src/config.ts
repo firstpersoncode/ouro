@@ -212,9 +212,13 @@ export function validateConfig(raw: unknown): OuroConfig {
   if (!c.hermes?.dataDir || typeof c.hermes.dataDir !== "string") {
     fail("hermes.dataDir is required");
   }
-  if (c.backup && c.backup.retentionDays !== undefined) {
-    if (!Number.isInteger(c.backup.retentionDays) || (c.backup.retentionDays as number) <= 0) {
-      fail("backup.retentionDays must be a positive integer");
+  if (c.backup) {
+    if (typeof c.backup !== "object" || c.backup === null) {
+      fail("backup must be a mapping");
+    } else if (c.backup.retentionDays !== undefined) {
+      if (!Number.isInteger(c.backup.retentionDays) || (c.backup.retentionDays as number) <= 0) {
+        fail("backup.retentionDays must be a positive integer");
+      }
     }
   }
   if (c.integrations?.slack?.channelMapping) {
