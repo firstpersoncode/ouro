@@ -22,6 +22,7 @@ import { validateExternalDatabase } from "./database.js";
 import { runPreflight } from "./preflight.js";
 import { Prompter } from "./prompts.js";
 import { provisionOuro } from "./provision.js";
+import { validateIntegrations } from "./integrations.js";
 import { readSecretEnv } from "./secrets.js";
 
 export interface SetupOptions {
@@ -126,6 +127,28 @@ function requiredIntegrationSecrets(config: OuroConfig): string[] {
   return required;
 }
 
+async function loadIntegrationSecrets(
+  config: OuroConfig,
+  secrets: CollectedSecrets,
+): Promise<void> {
+  for (const name of requiredIntegrationSecrets(config)) {
+    const filePath = path.join(
+      configDir(config),
+      "secrets",
+      SECRET_FILES[name as "slack" | "notion" | "grafana" | "storage"],
+    );
+    if (!secrets.integrationSecrets[name]) {
+      if (!existsSync(filePath)) {
+        throw new Error(
+          `Integration ${name} is enabled but its credentials were not collected and ${filePath} does not exist. ` +
+            "Provide credentials interactively or create the protected secret file before non-interactive setup.",
+        );
+      }
+      secrets.integrationSecrets[name] = await readSecretEnv(filePath);
+    }
+  }
+}
+
 export async function runSetup(options: SetupOptions): Promise<void> {
   const explicit = options.config
     ? validateConfig(YAML.parse(await readFile(options.config, "utf8")))
@@ -171,18 +194,9 @@ export async function runSetup(options: SetupOptions): Promise<void> {
     validateConfig(config);
     config.deploymentRoot = path.resolve(config.deploymentRoot);
 
-    for (const name of requiredIntegrationSecrets(config)) {
-      const filePath = path.join(
-        configDir(config),
-        "secrets",
-        SECRET_FILES[name as "slack" | "notion" | "grafana" | "storage"],
-      );
-      if (!secrets.integrationSecrets[name] && !existsSync(filePath)) {
-        throw new Error(
-          `Integration ${name} is enabled but its credentials were not collected and ${filePath} does not exist. ` +
-            "Provide credentials interactively or create the protected secret file before non-interactive setup.",
-        );
-      }
+    await loadIntegrationSecrets(config, secrets);
+    for (const note of await validateIntegrations(config, secrets.integrationSecrets)) {
+      console.log(note);
     }
 
     if (config.database.mode === "external" && !existingInstall) {
