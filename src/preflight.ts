@@ -21,6 +21,30 @@ export interface PreflightIssue {
 /** Provisional minima; exact sizing remains an implementation decision. */
 export const MIN_MEMORY_MB = 2048;
 export const MIN_DISK_MB = 10240;
+export const MIN_DOCKER_VERSION = "20.10.0";
+export const MIN_COMPOSE_VERSION = "2.20.0";
+
+/**
+ * Compare a semantic version string against a minimum (20.10.0, 2.20.0).
+ * Non-numeric suffixes are ignored; missing segments are treated as 0.
+ */
+export function isVersionAtLeast(version: string | null, minimum: string): boolean {
+  if (!version) return false;
+  const parse = (value: string): number[] =>
+    value
+      .trim()
+      .replace(/^v/, "")
+      .split(".")
+      .map((part) => Number.parseInt(part, 10) || 0)
+      .slice(0, 3);
+  const actual = parse(version);
+  const required = parse(minimum);
+  for (let index = 0; index < required.length; index += 1) {
+    const delta = (actual[index] ?? 0) - (required[index] ?? 0);
+    if (delta !== 0) return delta > 0;
+  }
+  return true;
+}
 
 export async function checkCommand(command: string, args: string[]): Promise<string | null> {
   try {
@@ -104,6 +128,18 @@ export async function runPreflight(
   const compose = await checkCommand("docker", ["compose", "version", "--short"]);
   if (docker && !compose) {
     issues.push({ fatal: true, message: "Docker Compose plugin is unavailable." });
+  }
+  if (docker && !isVersionAtLeast(docker, MIN_DOCKER_VERSION)) {
+    issues.push({
+      fatal: true,
+      message: `Docker Engine ${docker} is unsupported; ${MIN_DOCKER_VERSION} or newer is required.`,
+    });
+  }
+  if (compose && !isVersionAtLeast(compose, MIN_COMPOSE_VERSION)) {
+    issues.push({
+      fatal: true,
+      message: `Docker Compose ${compose} is unsupported; ${MIN_COMPOSE_VERSION} or newer is required.`,
+    });
   }
   const git = await checkCommand("git", ["--version"]);
   if (!git) issues.push({ fatal: true, message: "Git is unavailable." });
