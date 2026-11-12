@@ -6,7 +6,7 @@ import os from "node:os";
 import net from "node:net";
 import dns from "node:dns/promises";
 import { execFile } from "node:child_process";
-import { statfs } from "node:fs/promises";
+import { readFile, statfs } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { OuroConfig } from "./config.js";
@@ -23,6 +23,40 @@ export const MIN_MEMORY_MB = 2048;
 export const MIN_DISK_MB = 10240;
 export const MIN_DOCKER_VERSION = "20.10.0";
 export const MIN_COMPOSE_VERSION = "2.20.0";
+/** Provisional minimum: macOS 12 (Darwin kernel 21) or newer for local setup. */
+export const MIN_MACOS_KERNEL_MAJOR = 21;
+
+export interface OsVersionInfo {
+  platform: NodeJS.Platform;
+  version: string;
+}
+
+/** Read a concrete OS release string beyond `os.platform()`. */
+export async function detectOsVersion(): Promise<OsVersionInfo> {
+  const platform = os.platform();
+  if (platform === "linux") {
+    try {
+      const raw = await readFile("/etc/os-release", "utf8");
+      const entries = new Map(
+        raw
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line && line.includes("="))
+          .map((line) => {
+            const index = line.indexOf("=");
+            const key = line.slice(0, index);
+            const value = line.slice(index + 1).replace(/^"|"$/g, "");
+            return [key, value] as const;
+          }),
+      );
+      const version = entries.get("VERSION_ID") ?? entries.get("PRETTY_NAME") ?? os.release();
+      return { platform, version };
+    } catch {
+      return { platform, version: os.release() };
+    }
+  }
+  return { platform, version: os.release() };
+}
 
 /**
  * Compare a semantic version string against a minimum (20.10.0, 2.20.0).
@@ -65,6 +99,12 @@ export async function isPortFree(port: number, host = "127.0.0.1"): Promise<bool
   });
 }
 
+/** Validate a concrete macOS Darwin kernel version, not just `os.platform()`. */
+export function isMacosKernelSupported(version: string): boolean {
+  const kernelMajor = Number.parseInt(version.split(".")[0] ?? "", 10);
+  return Number.isInteger(kernelMajor) && kernelMajor >= MIN_MACOS_KERNEL_MAJOR;
+}
+
 export async function runPreflight(
   config: OuroConfig,
   options: { existingInstall?: boolean } = {},
@@ -82,6 +122,17 @@ export async function runPreflight(
   }
   if (os.arch() !== "x64" && os.arch() !== "arm64") {
     issues.push({ fatal: true, message: `Unsupported CPU architecture: ${os.arch()}.` });
+  }
+  const osVersion = await detectOsVersion();
+  if (osVersion.platform === "darwin") {
+    if (!isMacosKernelSupported(osVersion.version)) {
+      issues.push({
+        fatal: true,
+        message: `macOS ${osVersion.version} is unsupported; Darwin kernel 21 (macOS 12) or newer is required.`,
+      });
+    }
+  } else if (osVersion.platform === "linux") {
+    issues.push({ fatal: false, message: `Linux distribution version: ${osVersion.version}.` });
   }
   const memoryMB = Math.floor(os.totalmem() / 1024 / 1024);
   if (memoryMB < MIN_MEMORY_MB) {
