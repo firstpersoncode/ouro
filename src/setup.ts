@@ -99,6 +99,14 @@ async function collectInteractive(
       "Create alert channels as public? (default is private)",
       false,
     );
+    const channelMappingAnswer = await prompter.ask(
+      "Slack channel IDs to map (comma-separated, optional)",
+      "",
+    );
+    slack.channelMapping = channelMappingAnswer
+      .split(",")
+      .map((channel) => channel.trim())
+      .filter(Boolean);
   }
   const notion = config.integrations.notion;
   notion.enabled = await prompter.confirm("Connect Notion now?", false);
@@ -115,7 +123,20 @@ async function collectInteractive(
     secrets.integrationSecrets.grafana = {
       GRAFANA_SERVICE_ACCOUNT_TOKEN: await prompter.secret("Grafana scoped token (hidden)"),
     };
+    grafana.alertCallback = await prompter.confirm(
+      "Enable Grafana alert callback? (requires a separately reachable secured route)",
+      false,
+    );
   }
+
+  if (await prompter.confirm("Configure backup retention now?", false)) {
+    const retentionDays = Number.parseInt(
+      await prompter.ask("Backup retention in days", "30"),
+      10,
+    );
+    config.backup = { retentionDays };
+  }
+  config.hermes.dataDir = await prompter.ask("Hermes state directory", config.hermes.dataDir);
 }
 
 function requiredIntegrationSecrets(config: OuroConfig): string[] {

@@ -49,6 +49,8 @@ export interface SlackConfig {
   socketMode: boolean;
   /** Private alert channels are the default; public requires explicit choice. */
   publicAlertChannels: boolean;
+  /** Explicitly mapped Slack channel IDs; names are not stable identifiers. */
+  channelMapping?: string[];
 }
 
 export interface NotionConfig {
@@ -81,6 +83,10 @@ export interface OuroConfig {
     slack: SlackConfig;
     notion: NotionConfig;
     grafana: GrafanaConfig;
+  };
+  backup?: {
+    /** Retention window in days for Ouro-managed backups. */
+    retentionDays?: number;
   };
   hermes: {
     /** Persistent Hermes state directory name under the deployment data root. */
@@ -205,6 +211,17 @@ export function validateConfig(raw: unknown): OuroConfig {
   }
   if (!c.hermes?.dataDir || typeof c.hermes.dataDir !== "string") {
     fail("hermes.dataDir is required");
+  }
+  if (c.backup && c.backup.retentionDays !== undefined) {
+    if (!Number.isInteger(c.backup.retentionDays) || (c.backup.retentionDays as number) <= 0) {
+      fail("backup.retentionDays must be a positive integer");
+    }
+  }
+  if (c.integrations?.slack?.channelMapping) {
+    const mapping = c.integrations.slack.channelMapping;
+    if (!Array.isArray(mapping) || mapping.some((channel) => typeof channel !== "string" || !channel.trim())) {
+      fail("integrations.slack.channelMapping must be an array of non-empty channel IDs");
+    }
   }
   const grafana = c.integrations?.grafana;
   if (grafana?.enabled && !grafana.url) {
