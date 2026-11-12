@@ -128,7 +128,7 @@ export async function runPreflight(
     if (!isMacosKernelSupported(osVersion.version)) {
       issues.push({
         fatal: true,
-        message: `macOS ${osVersion.version} is unsupported; Darwin kernel 21 (macOS 12) or newer is required.`,
+        message: `Darwin kernel ${osVersion.version} is unsupported; Darwin kernel 21 (macOS 12) or newer is required.`,
       });
     }
   } else if (osVersion.platform === "linux") {

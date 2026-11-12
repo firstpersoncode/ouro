@@ -68,7 +68,7 @@ A supplied dashboard domain receives DNS validation and a report note only until
 
 - Hermes is treated as the future agent runtime. Its state directory and configuration placeholder exist, but runtime settings wait for the agent-execution milestone. The docs name Hermes without defining it; confirm this assumption before runtime integration.
 - Minimum PostgreSQL major version for external validation is provisionally 14. Local PostgreSQL defaults to `postgres:16-alpine`.
-- Preflight minima are provisionally 2 GiB memory and 10 GiB disk. Exact production sizing remains open.
+- Preflight minima are provisionally 2 GiB memory and 10 GiB disk. Exact production sizing remains open. Docker Engine requires 20.10.0 or newer, Docker Compose requires 2.20.0 or newer, and local development on macOS requires Darwin kernel 21 (macOS 12) or newer.
 - Production preflight requires Linux. Local development supports Linux and macOS. Automatic Docker installation waits for the documented supported-distribution matrix.
 - `docs/4.SystemDesign.md` section 1 calls Slack the active surface, conflicting with the canonical-dashboard model everywhere else. The CLI follows `1.PoC.md` and `5.Setup.md`: native messaging/dashboard are defaults; Slack is optional.
 - Backup retention, recovery objectives, secrets-manager integration and image release strategy remain documentation decisions, not invented CLI defaults.
