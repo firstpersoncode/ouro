@@ -212,8 +212,13 @@ export async function runSetup(options: SetupOptions): Promise<void> {
           "External database credentials are required: set OURO_DB_PASSWORD or pre-create config/secrets/database.env with PGPASSWORD.",
         );
       }
-      await validateExternalDatabase(config.database, secrets.databasePassword);
-      console.log("External PostgreSQL connectivity, version and privileges validated.");
+      const result = await validateExternalDatabase(config.database, secrets.databasePassword);
+      if (!result.backupCapability.backupCapable) {
+        throw new Error(
+          `External PostgreSQL backup capability could not be verified: server is ${result.backupCapability.inRecovery ? "in recovery" : `using WAL level ${result.backupCapability.walLevel}`}.`,
+        );
+      }
+      console.log(`External PostgreSQL validated: version ${result.version}, migration privileges OK, backup capability OK.`);
     }
 
     // All preflight checks precede directory creation, secret writes or Docker.
