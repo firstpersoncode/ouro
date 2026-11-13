@@ -207,6 +207,16 @@ export async function provisionOuro(
   const existing = (await loadExistingConfig(config)) !== null;
   await ensureDirectories(config);
   const createdSecrets = await configureDatabaseSecrets(config, options.databasePassword);
+  const authSecretResult = await writeSecretFile(
+    path.join(configDir(config), "secrets"),
+    SECRET_FILES.auth,
+    {
+      OURO_OWNER_TOKEN: generateInternalSecret(),
+      OURO_WORKER_TOKEN: generateInternalSecret(),
+      OURO_INTEGRATION_TOKEN: generateInternalSecret(),
+    },
+  );
+  if (authSecretResult.created) createdSecrets.push(SECRET_FILES.auth);
   for (const [name, values] of Object.entries(options.integrationSecrets ?? {})) {
     if (values) {
       await configureIntegrationSecret(

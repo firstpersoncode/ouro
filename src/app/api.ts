@@ -7,6 +7,7 @@ import { Client } from "pg";
 import { createMemoryDashboardStore, createPgDashboardStore, type DashboardStore } from "./dashboardStore.js";
 import { internalError, methodNotAllowed, notFound, sendError, sendJson } from "./http.js";
 import { createLogger, type Logger } from "./logging.js";
+import { createAuthenticator } from "./auth.js";
 import type { Authenticator } from "./auth.js";
 import { createMemorySessionStore, createPgSessionStore, type SessionStore } from "./sessions.js";
 
@@ -201,10 +202,19 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
     const requestPath = url.pathname;
     const requestId = randomUUID();
     res.setHeader("X-Request-Id", requestId);
-    logger.info("request", { requestId, method: req.method, path: requestPath });
 
     void (async () => {
       try {
+        const method = req.method ?? "GET";
+        const actor = await actorFromRequest(req).catch(() => null);
+        logger.info("request", {
+          requestId,
+          method,
+          path: requestPath,
+          actorId: actor?.id ?? null,
+          actorRole: actor?.role ?? null,
+        });
+
         const origin = req.headers.origin;
         if (origin) {
           if (req.method === "OPTIONS") {
@@ -239,7 +249,6 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
           }
         }
 
-        const method = req.method ?? "GET";
         if (method !== "GET" && method !== "POST") {
           methodNotAllowed(res);
           return;
@@ -250,8 +259,12 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
           return;
         }
         if (requestPath === "/ready") {
-          const status = await dashboardStore.status();
-          sendJson(res, 200, { status: status.database === "ready" ? "ready" : "not-ready", checks: { database: status.database } });
+          try {
+            const status = await dashboardStore.status();
+            sendJson(res, 200, { status: status.database === "ready" ? "ready" : "not-ready", checks: { database: status.database } });
+          } catch {
+            sendJson(res, 200, { status: "not-ready", checks: { database: "not-ready" } });
+          }
           return;
         }
 
@@ -401,7 +414,12 @@ export async function startApi(options: ApiOptions = {}): Promise<http.Server> {
 
 if (process.argv[1]?.endsWith("app/api.js")) {
   const databaseUrl = process.env.DATABASE_URL;
-  const server = await startApi({ databaseUrl });
+  const authenticator = createAuthenticator({
+    ownerToken: process.env.OURO_OWNER_TOKEN ?? process.env.OWNER_TOKEN,
+    workerToken: process.env.OURO_WORKER_TOKEN ?? process.env.WORKER_TOKEN,
+    integrationToken: process.env.OURO_INTEGRATION_TOKEN ?? process.env.INTEGRATION_TOKEN,
+  });
+  const server = await startApi({ databaseUrl, authenticator });
   const shutdown = () => {
     server.close(() => process.exit(0));
   };
