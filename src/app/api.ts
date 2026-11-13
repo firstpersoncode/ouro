@@ -20,14 +20,49 @@ export interface ApiOptions {
   dashboardStore?: DashboardStore;
   /** Directory containing the built React dashboard. */
   dashboardDir?: string;
+  /** Allowed CORS origin(s) for browser access to the API. */
+  allowedOrigin?: string;
+  allowedOrigins?: string | string[];
+  corsOrigin?: string;
+  corsOrigins?: string | string[];
+  dashboardOrigin?: string;
+  /** CSRF token required on proxied API requests. */
+  csrfToken?: string;
+  csrfSecret?: string;
+  csrf?: string;
   /** Optional database connection string for the API process. */
   databaseUrl?: string;
+}
+
+
+function normalizeOrigins(value: string | string[] | undefined): string[] {
+  if (!value) return [];
+  const values = Array.isArray(value) ? value : String(value).split(",");
+  return values.map((item) => item.trim()).filter(Boolean);
 }
 
 export function createApiServer(options: ApiOptions = {}): http.Server {
   const logger = options.logger ?? createLogger("api");
   const dashboardStore = options.dashboardStore ?? createMemoryDashboardStore();
   const dashboardDir = options.dashboardDir ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dashboard");
+
+  const allowedOrigins = normalizeOrigins(
+    options.allowedOrigins ??
+      options.allowedOrigin ??
+      options.corsOrigins ??
+      options.corsOrigin ??
+      options.dashboardOrigin ??
+      process.env.OURO_DASHBOARD_ORIGIN ??
+      process.env.DASHBOARD_ORIGIN ??
+      process.env.CORS_ORIGIN,
+  );
+  const csrfToken =
+    options.csrfToken ??
+    options.csrfSecret ??
+    options.csrf ??
+    process.env.OURO_CSRF_TOKEN ??
+    process.env.CSRF_TOKEN ??
+    "";
 
   async function serveDashboard(res: http.ServerResponse, requestPath: string): Promise<void> {
     const relativePath = requestPath === "/" ? "index.html" : path.normalize(requestPath).replace(/^[/\\]+/, "");
@@ -63,6 +98,40 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
 
     void (async () => {
       try {
+        const origin = req.headers.origin;
+        if (origin) {
+          if (req.method === "OPTIONS") {
+            if (allowedOrigins.includes(origin)) {
+              res.statusCode = 204;
+              res.setHeader("Access-Control-Allow-Origin", origin);
+              res.setHeader("Vary", "Origin");
+              res.setHeader("Access-Control-Allow-Credentials", "true");
+              res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+              res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token");
+              res.setHeader("Access-Control-Max-Age", "600");
+              res.end();
+              return;
+            }
+            sendError(res, 403, "cors_origin_not_allowed", "Origin is not allowed.");
+            return;
+          }
+          if (!allowedOrigins.includes(origin)) {
+            sendError(res, 403, "cors_origin_not_allowed", "Origin is not allowed.");
+            return;
+          }
+          res.setHeader("Access-Control-Allow-Origin", origin);
+          res.setHeader("Vary", "Origin");
+          res.setHeader("Access-Control-Allow-Credentials", "true");
+        }
+
+        if (csrfToken && (requestPath === "/me" || requestPath.startsWith("/api/"))) {
+          const supplied = req.headers["x-csrf-token"];
+          if (supplied !== csrfToken) {
+            sendError(res, 403, "csrf_token_invalid", "CSRF token is missing or invalid.");
+            return;
+          }
+        }
+
         if (req.method !== "GET") {
           methodNotAllowed(res);
           return;

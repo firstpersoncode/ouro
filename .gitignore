@@ -7,3 +7,5 @@ dist/
 infrastructure/config/*.yaml
 !infrastructure/config/*.example.yaml
 .prompts
+.next
+*.tsbuildinfo
