@@ -1,4 +1,5 @@
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 import { internalError, methodNotAllowed, notFound, sendJson } from "./http.js";
 import { createLogger, type Logger } from "./logging.js";
 
@@ -13,7 +14,7 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
-    res.setHeader("X-Request-Id", crypto.randomUUID());
+    res.setHeader("X-Request-Id", randomUUID());
     logger.info("request", { method: req.method, path });
 
     if (req.method !== "GET") {
