@@ -33,10 +33,6 @@ export function notFound(res: http.ServerResponse, method: string, path: string)
 }
 
 export function internalError(res: http.ServerResponse, error: unknown): void {
-  sendError(
-    res,
-    500,
-    "internal_server_error",
-    error instanceof Error ? error.message : String(error),
-  );
+  void error;
+  sendError(res, 500, "internal_server_error", "Internal server error.");
 }

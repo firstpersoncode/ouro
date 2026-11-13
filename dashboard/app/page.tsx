@@ -119,6 +119,11 @@ export default function DashboardPage() {
       setLoginError("Login failed.");
     }
   };
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setData(null);
+    setNeedsLogin(true);
+  };
 
   useEffect(() => {
     void refresh();
@@ -135,9 +140,16 @@ export default function DashboardPage() {
             Local-only canonical state and readiness.
           </Typography>
         </Box>
-        <Button variant="contained" onClick={refresh} aria-label="Refresh dashboard">
-          Refresh
-        </Button>
+        <Box sx={{ display: "flex", gap: 1 }}>
+          <Button variant="contained" onClick={refresh} aria-label="Refresh dashboard">
+            Refresh
+          </Button>
+          {!needsLogin ? (
+            <Button variant="outlined" onClick={logout} aria-label="Log out">
+              Log out
+            </Button>
+          ) : null}
+        </Box>
       </Box>
 
       {loading ? <CircularProgress aria-label="Loading dashboard" /> : null}
