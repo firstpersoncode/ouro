@@ -15,7 +15,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && npm run build --prefix dashboard",
-    "test": "npm run build && docker container prune -f >/dev/null 2>&1; docker network prune -f >/dev/null 2>&1; env -u OURO_CONFIG_DIR -u OURO_DATA_DIR -u COMPOSE_PROJECT_NAME -u DATABASE_URL -u DASHBOARD_DOMAIN node --test --test-concurrency=1 'dist/test/**/*.test.js'",
+    "test": "npm run build && (trap 'docker container prune -f >/dev/null 2>&1; docker network prune -f >/dev/null 2>&1' EXIT; docker container prune -f >/dev/null 2>&1; docker network prune -f >/dev/null 2>&1; env -u OURO_CONFIG_DIR -u OURO_DATA_DIR -u COMPOSE_PROJECT_NAME -u DATABASE_URL -u DASHBOARD_DOMAIN node --test --test-concurrency=1 'dist/test/**/*.test.js')",
     "prepack": "npm run build",
     "lint": "tsc --noEmit -p tsconfig.json && npm run lint --prefix dashboard",
     "dev:dashboard": "npm run dev --prefix dashboard",
