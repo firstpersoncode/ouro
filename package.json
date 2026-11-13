@@ -16,7 +16,12 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test dist/test/*.test.js",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "lint": "tsc --noEmit",
+    "app": "node dist/src/app/api.js",
+    "worker": "node dist/src/app/worker.js",
+    "migrate": "node dist/src/app/migrate.js",
+    "reconcile": "node dist/src/app/reconcile.js"
   },
   "dependencies": {
     "pg": "^8.13.1",
