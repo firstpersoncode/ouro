@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { connectDatabase } from "./migrations.js";
 import { createMemoryDashboardStore, createPgDashboardStore, type DashboardStore } from "./dashboardStore.js";
 import { internalError, methodNotAllowed, notFound, sendError, sendJson } from "./http.js";
 import { createLogger, type Logger } from "./logging.js";
