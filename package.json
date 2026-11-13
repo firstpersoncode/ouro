@@ -20,7 +20,8 @@
     "lint": "tsc --noEmit",
     "app": "node dist/src/app/api.js",
     "worker": "node dist/src/app/worker.js",
-    "migrate": "node dist/src/app/migrate.js"
+    "migrate": "node dist/src/app/migrate.js",
+    "reconcile": "node dist/src/app/reconcile.js"
   },
   "dependencies": {
     "pg": "^8.13.1",

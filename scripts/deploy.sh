@@ -11,7 +11,7 @@ fi
 
 npm ci
 npm run build
-node dist/src/app/migrate.js
+node dist/src/app/reconcile.js
 
 if [[ "${OURO_START_APP:-}" == "1" ]]; then
   node dist/src/app/api.js &
