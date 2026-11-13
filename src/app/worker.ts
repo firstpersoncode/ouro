@@ -1,5 +1,8 @@
 import { createLogger, type Logger } from "./logging.js";
 import { processOutbox, type OutboxHandler, type OutboxStore } from "./outbox.js";
+import { connectDatabase } from "./migrations.js";
+import { PgOutboxStore } from "./persistence.js";
+import { Client } from "pg";
 
 export interface WorkerOptions {
   /** Poll interval for later outbox and background work. */
@@ -43,9 +46,24 @@ export function startWorker(options: WorkerOptions = {}): WorkerHandle {
 }
 
 if (process.argv[1]?.endsWith("app/worker.js")) {
-  const worker = startWorker({ intervalMs: 1000 });
+  const logger = createLogger("worker");
+  const databaseUrl = process.env.DATABASE_URL;
+  let client: Client | undefined;
+  if (databaseUrl) {
+    client = await connectDatabase(databaseUrl);
+  }
+  const handle = startWorker({
+    intervalMs: 1000,
+    outboxStore: client ? new PgOutboxStore(client) : undefined,
+    outboxHandler: client
+      ? async (item) => {
+          logger.info("outbox delivered", { topic: item.topic, id: item.id });
+        }
+      : undefined,
+  });
   const shutdown = () => {
-    worker.stop();
+    handle.stop();
+    void client?.end().catch(() => undefined);
     process.exit(0);
   };
   process.on("SIGINT", shutdown);

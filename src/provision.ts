@@ -20,7 +20,8 @@ import {
   SECRET_FILES,
   type OuroConfig,
 } from "./config.js";
-import { generateInternalSecret, writeSecretFile } from "./secrets.js";
+import { generateInternalSecret, writeSecretFile, readSecretEnv } from "./secrets.js";
+import { runSetupMigrations } from "./app/provisioning.js";
 
 const exec = promisify(execFile);
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -33,8 +34,23 @@ export interface ProvisionResult {
   existingInstall: boolean;
   createdSecrets: string[];
   servicesStarted: string[];
+  appliedMigrations: string[];
   notes: string[];
   reportPath: string;
+}
+
+export interface ProvisionOptions {
+  databasePassword?: string;
+  integrationSecrets?: Partial<Record<string, Record<string, string>>>;
+  /** Test seam for migration execution; real setup always runs migrations. */
+  migrate?: (
+    config: OuroConfig,
+    options: { infrastructurePath: string; databasePassword?: string },
+  ) => Promise<string[]>;
+  /** Test seam for application service startup. */
+  startApplication?: (config: OuroConfig) => Promise<string[]>;
+  /** Test seam for readiness checks. */
+  checkReady?: (config: OuroConfig) => Promise<void>;
 }
 
 export async function loadExistingConfig(config: OuroConfig): Promise<OuroConfig | null> {
@@ -62,6 +78,15 @@ async function ensureDirectories(config: OuroConfig): Promise<void> {
   await chmod(configDir(config), 0o700);
 }
 
+async function databaseUrlFor(config: OuroConfig): Promise<string> {
+  const secretPath = path.join(configDir(config), "secrets", SECRET_FILES.database);
+  const secret = await readSecretEnv(secretPath);
+  if (config.database.mode === "local") {
+    return `postgres://${encodeURIComponent(config.database.user)}:${encodeURIComponent(secret.POSTGRES_PASSWORD)}@postgres:5432/${encodeURIComponent(config.database.name)}?sslmode=disable`;
+  }
+  return `postgres://${encodeURIComponent(config.database.user)}:${encodeURIComponent(secret.PGPASSWORD)}@${config.database.host}:${config.database.port}/${encodeURIComponent(config.database.name)}?sslmode=${config.database.tls ? "require" : "disable"}`;
+}
+
 async function writeConfigFiles(config: OuroConfig): Promise<void> {
   const filePath = configFilePath(config);
   if (!existsSync(filePath)) {
@@ -87,6 +112,9 @@ async function writeConfigFiles(config: OuroConfig): Promise<void> {
     `OURO_CONFIG_DIR=${configDir(config)}`,
     `OURO_DATA_DIR=${dataDir(config)}`,
     `POSTGRES_IMAGE=${config.database.mode === "local" ? config.database.image : "postgres:16-alpine"}`,
+    `DATABASE_URL=${await databaseUrlFor(config)}`,
+    `DASHBOARD_DOMAIN=${config.dashboard.domain ?? ""}`,
+    `DASHBOARD_PORT=${config.dashboard.port}`,
   ].join("\n");
   const composeEnvPath = path.join(configDir(config), "compose.env");
   // Generated from desired configuration on every run; contains no secrets.
@@ -137,9 +165,44 @@ export async function configureIntegrationSecret(
   await writeSecretFile(path.join(configDir(config), "secrets"), SECRET_FILES[name], values);
 }
 
+async function startApplicationServices(config: OuroConfig): Promise<string[]> {
+  const profiles = ["app"];
+  if (config.dashboard.domain) profiles.push("public-https");
+  await exec(
+    "docker",
+    [
+      "compose",
+      "--file",
+      infrastructurePath("compose", "docker-compose.yaml"),
+      "--env-file",
+      path.join(configDir(config), "compose.env"),
+      ...profiles.flatMap((profile) => ["--profile", profile]),
+      "up",
+      "--detach",
+      "--wait",
+    ],
+    { timeout: 300_000 },
+  );
+  return ["app", "worker", ...(config.dashboard.domain ? ["caddy"] : [])];
+}
+
+async function waitForDashboardReady(config: OuroConfig): Promise<void> {
+  const url = `http://127.0.0.1:${config.dashboard.port}/ready`;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch {
+      // The service may still be starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  throw new Error(`Controller application readiness check failed at ${url}.`);
+}
+
 export async function provisionOuro(
   config: OuroConfig,
-  options: { databasePassword?: string; integrationSecrets?: Partial<Record<string, Record<string, string>>> } = {},
+  options: ProvisionOptions = {},
 ): Promise<ProvisionResult> {
   const existing = (await loadExistingConfig(config)) !== null;
   await ensureDirectories(config);
@@ -158,8 +221,6 @@ export async function provisionOuro(
   const notes: string[] = [];
 
   if (config.database.mode === "local") {
-    // Dependency order and readiness: this increment's only service is the
-    // database; Compose --wait enforces its healthcheck.
     await exec(
       "docker",
       [
@@ -182,21 +243,30 @@ export async function provisionOuro(
       "External PostgreSQL selected: no local database service provisioned; the external database remains canonical.",
     );
   }
+  const migrate = options.migrate ?? runSetupMigrations;
+  const appliedMigrations = await migrate(config, {
+    infrastructurePath: infrastructurePath("compose", "docker-compose.yaml"),
+    databasePassword: options.databasePassword,
+  });
+  if (appliedMigrations.length > 0) {
+    notes.push(`Applied migrations: ${appliedMigrations.join(", ")}.`);
+  } else {
+    notes.push("Application migrations are current.");
+  }
   if (config.storage.mode === "local") {
     notes.push(
       `Attachments use quota-limited local storage (${config.storage.quotaMB} MB); offsite backups are not configured.`,
     );
   }
+  const startApplication = options.startApplication ?? startApplicationServices;
+  const applicationServices = await startApplication(config);
+  servicesStarted.push(...applicationServices);
+  const checkReady = options.checkReady ?? waitForDashboardReady;
+  await checkReady(config);
   if (config.dashboard.domain) {
-    notes.push(
-      "Public HTTPS routing requires Caddy and the Controller application, which are not part of this increment. Dashboard remains local-only. " +
-        "No public port was opened.",
-    );
+    notes.push(`Public HTTPS routing is configured for ${dashboardAddress(config)}.`);
   }
-  notes.push(
-    "Controller API, dashboard, Hermes runtime and integration adapters are not yet deployed; setup completed infrastructure preparation only.",
-  );
-  notes.push(`Dashboard will listen at ${dashboardAddress(config)} (local-only, never 0.0.0.0).`);
+  notes.push(`Dashboard is available at ${dashboardAddress(config)} (never bound to 0.0.0.0).`);
   notes.push(
     `Remote access without a domain: ssh -L ${config.dashboard.port}:127.0.0.1:${config.dashboard.port} <user>@<vps-host>`,
   );
@@ -214,9 +284,10 @@ export async function provisionOuro(
       ]),
     ),
     servicesStarted,
+    appliedMigrations,
     notes,
   };
   const reportPath = path.join(configDir(config), "last-setup-report.json");
   await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o640 });
-  return { existingInstall: existing, createdSecrets, servicesStarted, notes, reportPath };
+  return { existingInstall: existing, createdSecrets, servicesStarted, appliedMigrations, notes, reportPath };
 }

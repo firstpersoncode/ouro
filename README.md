@@ -36,6 +36,7 @@ For external PostgreSQL, set `OURO_DB_PASSWORD` only in the process environment.
 - Configuration schema validation shared across modes.
 - Local PostgreSQL through the versioned `infrastructure/compose/docker-compose.yaml`, with private networking, a persistent data directory and health-gated startup. External mode validates connectivity, version and `CREATE` privilege and provisions no second database.
 - Configuration, generated internal database credentials and optional integration secrets outside the Git tree. Secret files are mode `0600`; existing files are preserved on retries.
+- Application, Controller API and React dashboard services through the same versioned Compose definition, with initial migrations and readiness checks.
 - Optional Slack, Notion and Grafana connections are validated for reachability and authorization before provisioning. Slack reports messaging, file import and channel provisioning capabilities from its granted scopes.
 - Interactive setup also collects Grafana alert callback preference, Slack channel mappings, backup retention and the Hermes state directory.
 - Local-only dashboard address `http://127.0.0.1:26925`. No dashboard port is published and no public listener is created.
