@@ -1,9 +1,13 @@
 import { createLogger, type Logger } from "./logging.js";
+import { processOutbox, type OutboxHandler, type OutboxStore } from "./outbox.js";
 
 export interface WorkerOptions {
   /** Poll interval for later outbox and background work. */
   intervalMs?: number;
   logger?: Logger;
+  outboxStore?: OutboxStore;
+  outboxHandler?: OutboxHandler;
+  outboxBatchSize?: number;
 }
 
 export interface WorkerHandle {
@@ -17,7 +21,15 @@ export function startWorker(options: WorkerOptions = {}): WorkerHandle {
   let stopped = false;
   const interval = setInterval(() => {
     if (stopped) return;
-    // Placeholder for durable outbox and background processing.
+    if (options.outboxStore && options.outboxHandler) {
+      void processOutbox(options.outboxStore, options.outboxHandler, {
+        batchSize: options.outboxBatchSize,
+      }).catch((error: unknown) => {
+        logger.error("outbox processing failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
     logger.info("worker tick", {});
   }, intervalMs);
   return {

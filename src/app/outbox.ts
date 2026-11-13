@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 export type OutboxStatus = "pending" | "claimed" | "delivered" | "failed";
 
 export interface OutboxItem {
@@ -29,7 +31,7 @@ export class InMemoryOutboxStore implements OutboxStore {
   async enqueue(item: OutboxInput): Promise<OutboxItem> {
     const record: OutboxItem = {
       ...item,
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       attempts: 0,
       nextAttemptAt: new Date(),
       status: "pending",

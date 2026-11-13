@@ -2,6 +2,34 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { AuditRecorder, InMemoryAuditStore } from "../src/app/audit.js";
 import { InMemoryOutboxStore, processOutbox } from "../src/app/outbox.js";
+import { startWorker } from "../src/app/worker.js";
+
+test("worker can process the outbox", async () => {
+  const store = new InMemoryOutboxStore();
+  await store.enqueue({ topic: "message.created", payload: { id: "m-1" } });
+  const delivered: string[] = [];
+  const handle = startWorker({
+    intervalMs: 1,
+    outboxStore: store,
+    outboxHandler: async (item) => {
+      delivered.push(item.id);
+    },
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const started = Date.now();
+      const check = () => {
+        if (delivered.length > 0) resolve();
+        else if (Date.now() - started > 1000) reject(new Error("outbox not processed"));
+        else setTimeout(check, 5);
+      };
+      check();
+    });
+  } finally {
+    handle.stop();
+  }
+  assert.equal(delivered.length, 1);
+});
 
 test("audit records persist actor, action, target and timestamp", async () => {
   const store = new InMemoryAuditStore();

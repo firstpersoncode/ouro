@@ -1,12 +1,15 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
-import { internalError, methodNotAllowed, notFound, sendJson } from "./http.js";
+import { internalError, methodNotAllowed, notFound, sendError, sendJson } from "./http.js";
 import { createLogger, type Logger } from "./logging.js";
+import type { Authenticator } from "./auth.js";
 
 export interface ApiOptions {
   /** Port to bind. Defaults to 3000 for local development. */
   port?: number;
   logger?: Logger;
+  /** Optional bearer-token authenticator for protected routes. */
+  authenticator?: Authenticator;
 }
 
 export function createApiServer(options: ApiOptions = {}): http.Server {
@@ -29,6 +32,19 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
       // Readiness is intentionally incomplete until the database and migrations
       // are wired into the application in a later phase.
       sendJson(res, 200, { status: "ready", checks: { database: "not-configured" } });
+      return;
+    }
+    if (path === "/me") {
+      if (!options.authenticator) {
+        sendError(res, 503, "authenticator_not_configured", "Authentication is not configured.");
+        return;
+      }
+      const actor = options.authenticator.authenticate({ authorization: req.headers.authorization });
+      if (!actor) {
+        sendError(res, 401, "unauthorized", "Authentication required.");
+        return;
+      }
+      sendJson(res, 200, actor);
       return;
     }
     notFound(res, req.method ?? "", path);

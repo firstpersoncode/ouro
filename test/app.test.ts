@@ -43,8 +43,27 @@ test("API rejects unknown routes with the common error format", async () => {
   }
 });
 
+import { createAuthenticator } from "../src/app/auth.js";
+
 test("worker starts and stops cleanly", () => {
   const handle = startWorker({ intervalMs: 5 });
   handle.stop();
   handle.stop();
+});
+
+test("protected route requires authentication", async () => {
+  const authenticator = createAuthenticator({ ownerToken: "owner-secret" });
+  const server = await startApi({ port: 0, authenticator });
+  try {
+    const unauthed = await apiUrl(server, "/me");
+    assert.equal(unauthed.status, 401);
+
+    const authed = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/me`, {
+      headers: { Authorization: "Bearer owner-secret" },
+    });
+    assert.equal(authed.status, 200);
+    assert.equal((await authed.json()).role, "owner");
+  } finally {
+    await closeServer(server);
+  }
 });
