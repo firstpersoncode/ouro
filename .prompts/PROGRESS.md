@@ -9,7 +9,7 @@
     - [x] Subitem 1.1.3: Real local reconciliation and persistence tests
   - [x] Item 1.2: Prove external PostgreSQL selection and fail-safe behavior
     - [x] Subitem 1.2.1: Disposable external PostgreSQL fixture and migration tests
-    - [ ] Subitem 1.2.2: External mode fail-safe and outage tests
+    - [x] Subitem 1.2.2: External mode fail-safe and outage tests
 - [ ] Phase 2: Authenticated Controller Boundary
   - [ ] Item 2.1: Wire production identity and owner dashboard authentication
     - [ ] Subitem 2.1.1: Server-side bearer identity configuration and validation
