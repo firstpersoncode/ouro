@@ -17,6 +17,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from "@mui/material";
 
@@ -53,6 +54,9 @@ async function loadDashboard(): Promise<DashboardData> {
     fetch("/api/documents"),
     fetch("/api/conversations"),
   ]);
+  if (statusResponse.status === 401 || documentsResponse.status === 401 || conversationsResponse.status === 401) {
+    throw new Error("unauthenticated");
+  }
   if (!statusResponse.ok || !documentsResponse.ok || !conversationsResponse.ok) {
     throw new Error("Dashboard data could not be loaded.");
   }
@@ -73,17 +77,52 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [token, setToken] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   const refresh = async () => {
     setLoading(true);
     try {
       setData(await loadDashboard());
       setError(null);
+      setNeedsLogin(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Dashboard data could not be loaded.");
+      const message = err instanceof Error ? err.message : "Dashboard data could not be loaded.";
+      if (message === "unauthenticated") {
+        setNeedsLogin(true);
+        setError(null);
+      } else {
+        setError(message);
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const login = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setLoginError(null);
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!response.ok) {
+        setLoginError("Login failed.");
+        return;
+      }
+      setToken("");
+      await refresh();
+    } catch {
+      setLoginError("Login failed.");
+    }
+  };
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setData(null);
+    setNeedsLogin(true);
   };
 
   useEffect(() => {
@@ -101,13 +140,41 @@ export default function DashboardPage() {
             Local-only canonical state and readiness.
           </Typography>
         </Box>
-        <Button variant="contained" onClick={refresh} aria-label="Refresh dashboard">
-          Refresh
-        </Button>
+        <Box sx={{ display: "flex", gap: 1 }}>
+          <Button variant="contained" onClick={refresh} aria-label="Refresh dashboard">
+            Refresh
+          </Button>
+          {!needsLogin ? (
+            <Button variant="outlined" onClick={logout} aria-label="Log out">
+              Log out
+            </Button>
+          ) : null}
+        </Box>
       </Box>
 
       {loading ? <CircularProgress aria-label="Loading dashboard" /> : null}
       {error ? <Alert severity="error">{error}</Alert> : null}
+
+      {needsLogin ? (
+        <Paper sx={{ p: 2, mb: 3 }}>
+          <Typography variant="h5" component="h2" gutterBottom>
+            Owner login
+          </Typography>
+          <Box component="form" onSubmit={login} sx={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "wrap" }}>
+            <TextField
+              label="Owner token"
+              type="password"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              size="small"
+            />
+            <Button type="submit" variant="contained">
+              Sign in
+            </Button>
+          </Box>
+          {loginError ? <Alert severity="error" sx={{ mt: 2 }}>{loginError}</Alert> : null}
+        </Paper>
+      ) : null}
 
       {data ? (
         <>

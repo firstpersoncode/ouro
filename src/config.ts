@@ -145,6 +145,7 @@ export const SECRET_FILES = {
   notion: "integrations/notion.env",
   grafana: "integrations/grafana.env",
   storage: "integrations/storage.env",
+  auth: "auth.env",
 } as const;
 
 /** Validation: fails setup before any machine change (section 4.2). */

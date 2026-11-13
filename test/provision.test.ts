@@ -27,7 +27,7 @@ test("external database provisioning creates no local service and preserves secr
     "0002_documentation",
     "0003_messaging",
   ]);
-  assert.deepEqual(first.createdSecrets, ["database.env"]);
+  assert.deepEqual(first.createdSecrets, ["database.env", "auth.env"]);
   assert.equal(first.existingInstall, false);
   assert.ok(first.notes.some((note) => note.includes("no local database service")));
 

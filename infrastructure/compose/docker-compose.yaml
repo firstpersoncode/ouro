@@ -33,6 +33,7 @@ services:
     restart: unless-stopped
     env_file:
       - ${OURO_CONFIG_DIR}/compose.env
+      - ${OURO_CONFIG_DIR}/secrets/auth.env
     environment:
       HOST: 0.0.0.0
       PORT: 3000
@@ -56,6 +57,7 @@ services:
     restart: unless-stopped
     env_file:
       - ${OURO_CONFIG_DIR}/compose.env
+      - ${OURO_CONFIG_DIR}/secrets/auth.env
     environment:
       DATABASE_URL: ${DATABASE_URL}
     command: ["node", "dist/src/app/worker.js"]
