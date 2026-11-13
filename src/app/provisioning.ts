@@ -80,6 +80,11 @@ export async function runSetupMigrations(
   }
 
   const expectedDataDir = dataDir(config);
+  // Docker Compose interpolation can be polluted by an inherited shell
+  // environment. Force the values derived from this installation's config.
+  delete process.env.COMPOSE_PROJECT_NAME;
+  process.env.OURO_CONFIG_DIR = configDir(config);
+  process.env.OURO_DATA_DIR = expectedDataDir;
   const containerId = findLocalPostgresContainer(expectedDataDir);
 
   let projectName = "ouro-test";
