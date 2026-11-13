@@ -51,7 +51,12 @@ export async function runSetupMigrations(
 ): Promise<string[]> {
   if (config.database.mode === "external") {
     const secretPath = path.join(configDir(config), "secrets", SECRET_FILES.database);
-    const secret = await readSecretEnv(secretPath);
+    let secret: Record<string, string> = {};
+    try {
+      secret = await readSecretEnv(secretPath);
+    } catch {
+      // The caller may supply the password directly, for example in tests.
+    }
     const client = new pg.Client({
       host: config.database.host,
       port: config.database.port,
@@ -138,6 +143,33 @@ export async function runSetupMigrations(
   }
   if (!ready) {
     throw new Error("Local PostgreSQL did not become ready before migration.");
+  }
+
+  const adminBase = containerId
+    ? ["exec", "-i", containerId, "psql", "-U", config.database.user, "-d", "postgres", "-v", "ON_ERROR_STOP=1"]
+    : [
+        "compose",
+        "--project-name",
+        projectName,
+        "--file",
+        options.infrastructurePath,
+        "--env-file",
+        path.join(configDir(config), "compose.env"),
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-U",
+        config.database.user,
+        "-d",
+        "postgres",
+        "-v",
+        "ON_ERROR_STOP=1",
+      ];
+  try {
+    runDocker([...adminBase, "-c", `CREATE DATABASE "${config.database.name.replace(/"/g, '""')}"`]);
+  } catch {
+    // Database already exists or cannot be created by this user.
   }
 
   const createTableSql = "CREATE TABLE IF NOT EXISTS migration_history (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());";
