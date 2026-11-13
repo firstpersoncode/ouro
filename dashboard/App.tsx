@@ -1,4 +1,22 @@
 import { useEffect, useState } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Container,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from "@mui/material";
 
 interface DashboardStatus {
   database: string;
@@ -71,105 +89,115 @@ export function App() {
   }, []);
 
   return (
-    <main className="dashboard">
-      <header className="dashboard__header">
-        <div>
-          <h1>Ouro Controller Dashboard</h1>
-          <p>Local-only canonical state and readiness.</p>
-        </div>
-        <button type="button" className="dashboard__refresh" onClick={refresh} aria-label="Refresh dashboard">
+    <Container maxWidth="lg" sx={{ py: 4 }}>
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, mb: 3, flexWrap: "wrap" }}>
+        <Box>
+          <Typography variant="h4" component="h1">
+            Ouro Controller Dashboard
+          </Typography>
+          <Typography variant="body1" color="text.secondary">
+            Local-only canonical state and readiness.
+          </Typography>
+        </Box>
+        <Button variant="contained" onClick={refresh} aria-label="Refresh dashboard">
           Refresh
-        </button>
-      </header>
+        </Button>
+      </Box>
 
-      <section className="dashboard__status" aria-live="polite">
-        {loading ? <p>Loading status...</p> : null}
-        {error ? <p className="dashboard__error">{error}</p> : null}
-        {data ? (
-          <>
-            <dl className="dashboard__metrics">
-              <div>
-                <dt>Database</dt>
-                <dd>{data.status.database}</dd>
-              </div>
-              <div>
-                <dt>Documents</dt>
-                <dd>{data.status.documents}</dd>
-              </div>
-              <div>
-                <dt>Conversations</dt>
-                <dd>{data.status.conversations}</dd>
-              </div>
-              <div>
-                <dt>Migrations</dt>
-                <dd>{data.status.migrations}</dd>
-              </div>
-            </dl>
-          </>
-        ) : null}
-      </section>
+      {loading ? <CircularProgress aria-label="Loading dashboard" /> : null}
+      {error ? <Alert severity="error">{error}</Alert> : null}
 
       {data ? (
         <>
-          <section className="dashboard__panel" aria-labelledby="documents-heading">
-            <h2 id="documents-heading">Documents</h2>
-            <table>
-              <caption>Canonical Controller documents</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Title</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.documents.length === 0 ? (
-                  <tr>
-                    <td colSpan={3}>No documents initialized yet.</td>
-                  </tr>
-                ) : (
-                  data.documents.map((document) => (
-                    <tr key={document.id}>
-                      <td>{document.title}</td>
-                      <td>{document.pageType}</td>
-                      <td>{formatDate(document.updatedAt)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </section>
+          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 2, mb: 3 }}>
+            {[
+              { label: "Database", value: data.status.database },
+              { label: "Documents", value: data.status.documents },
+              { label: "Conversations", value: data.status.conversations },
+              { label: "Migrations", value: data.status.migrations },
+            ].map((metric) => (
+              <Card key={metric.label}>
+                <CardContent>
+                  <Typography variant="body2" color="text.secondary">
+                    {metric.label}
+                  </Typography>
+                  <Typography variant="h5" component="p">
+                    {metric.value}
+                  </Typography>
+                </CardContent>
+              </Card>
+            ))}
+          </Box>
 
-          <section className="dashboard__panel" aria-labelledby="conversations-heading">
-            <h2 id="conversations-heading">Conversations</h2>
-            <table>
-              <caption>Canonical Controller conversations</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Title</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.conversations.length === 0 ? (
-                  <tr>
-                    <td colSpan={3}>No conversations initialized yet.</td>
-                  </tr>
-                ) : (
-                  data.conversations.map((conversation) => (
-                    <tr key={conversation.id}>
-                      <td>{conversation.title}</td>
-                      <td>{conversation.conversationType}</td>
-                      <td>{formatDate(conversation.updatedAt)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </section>
+          <Paper sx={{ p: 2, mb: 3 }}>
+            <Typography variant="h5" component="h2" gutterBottom>
+              Documents
+            </Typography>
+            <TableContainer>
+              <Table aria-label="Canonical Controller documents">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Title</TableCell>
+                    <TableCell>Type</TableCell>
+                    <TableCell>Updated</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.documents.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={3}>No documents initialized yet.</TableCell>
+                    </TableRow>
+                  ) : (
+                    data.documents.map((document) => (
+                      <TableRow key={document.id}>
+                        <TableCell>{document.title}</TableCell>
+                        <TableCell>
+                          <Chip label={document.pageType} size="small" />
+                        </TableCell>
+                        <TableCell>{formatDate(document.updatedAt)}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
+
+          <Paper sx={{ p: 2 }}>
+            <Typography variant="h5" component="h2" gutterBottom>
+              Conversations
+            </Typography>
+            <TableContainer>
+              <Table aria-label="Canonical Controller conversations">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Title</TableCell>
+                    <TableCell>Type</TableCell>
+                    <TableCell>Updated</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.conversations.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={3}>No conversations initialized yet.</TableCell>
+                    </TableRow>
+                  ) : (
+                    data.conversations.map((conversation) => (
+                      <TableRow key={conversation.id}>
+                        <TableCell>{conversation.title}</TableCell>
+                        <TableCell>
+                          <Chip label={conversation.conversationType} size="small" />
+                        </TableCell>
+                        <TableCell>{formatDate(conversation.updatedAt)}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
         </>
       ) : null}
-    </main>
+    </Container>
   );
 }
