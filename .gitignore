@@ -6,6 +6,6 @@ dist/
 .ouro-*/data/
 infrastructure/config/*.yaml
 !infrastructure/config/*.example.yaml
-.prompts
+.prompts/
 .next
 *.tsbuildinfo
