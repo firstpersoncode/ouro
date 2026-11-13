@@ -3,10 +3,10 @@
 ## Milestone 1: Ouro Foundation
 
 - [ ] Phase 1: Real PostgreSQL Correctness
-  - [ ] Item 1.1: Prove local PostgreSQL migrations and reconciliation
+  - [x] Item 1.1: Prove local PostgreSQL migrations and reconciliation
     - [x] Subitem 1.1.1: Disposable local PostgreSQL integration harness
     - [x] Subitem 1.1.2: Real local migration idempotency tests
-    - [ ] Subitem 1.1.3: Real local reconciliation and persistence tests
+    - [x] Subitem 1.1.3: Real local reconciliation and persistence tests
   - [ ] Item 1.2: Prove external PostgreSQL selection and fail-safe behavior
     - [ ] Subitem 1.2.1: Disposable external PostgreSQL fixture and migration tests
     - [ ] Subitem 1.2.2: External mode fail-safe and outage tests
