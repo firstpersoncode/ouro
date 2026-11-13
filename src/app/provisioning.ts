@@ -33,8 +33,7 @@ function findLocalPostgresContainer(expectedDataDir: string): string | null {
         mounts.some(
           (mount) =>
             mount.Destination === "/var/lib/postgresql/data" &&
-            (mount.Source === path.join(expectedDataDir, "postgres") ||
-              (typeof mount.Source === "string" && mount.Source.startsWith(expectedDataDir))),
+            mount.Source === path.join(expectedDataDir, "postgres"),
         )
       ) {
         return id;
@@ -107,6 +106,7 @@ export async function runSetupMigrations(
         "ON_ERROR_STOP=1",
       ];
 
+  let ready = false;
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
       if (containerId) {
@@ -130,10 +130,14 @@ export async function runSetupMigrations(
           config.database.name,
         ]);
       }
+      ready = true;
       break;
     } catch {
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     }
+  }
+  if (!ready) {
+    throw new Error("Local PostgreSQL did not become ready before migration.");
   }
 
   const createTableSql = "CREATE TABLE IF NOT EXISTS migration_history (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());";
