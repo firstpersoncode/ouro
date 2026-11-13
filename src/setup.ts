@@ -22,6 +22,7 @@ import { validateExternalDatabase } from "./database.js";
 import { runPreflight } from "./preflight.js";
 import { Prompter } from "./prompts.js";
 import { provisionOuro } from "./provision.js";
+import { validateIntegrations } from "./integrations.js";
 import { readSecretEnv } from "./secrets.js";
 
 export interface SetupOptions {
@@ -98,6 +99,14 @@ async function collectInteractive(
       "Create alert channels as public? (default is private)",
       false,
     );
+    const channelMappingAnswer = await prompter.ask(
+      "Slack channel IDs to map (comma-separated, optional)",
+      "",
+    );
+    slack.channelMapping = channelMappingAnswer
+      .split(",")
+      .map((channel) => channel.trim())
+      .filter(Boolean);
   }
   const notion = config.integrations.notion;
   notion.enabled = await prompter.confirm("Connect Notion now?", false);
@@ -114,7 +123,20 @@ async function collectInteractive(
     secrets.integrationSecrets.grafana = {
       GRAFANA_SERVICE_ACCOUNT_TOKEN: await prompter.secret("Grafana scoped token (hidden)"),
     };
+    grafana.alertCallback = await prompter.confirm(
+      "Enable Grafana alert callback? (requires a separately reachable secured route)",
+      false,
+    );
   }
+
+  if (await prompter.confirm("Configure backup retention now?", false)) {
+    const retentionDays = Number.parseInt(
+      await prompter.ask("Backup retention in days", "30"),
+      10,
+    );
+    config.backup = { retentionDays };
+  }
+  config.hermes.dataDir = await prompter.ask("Hermes state directory", config.hermes.dataDir);
 }
 
 function requiredIntegrationSecrets(config: OuroConfig): string[] {
@@ -124,6 +146,28 @@ function requiredIntegrationSecrets(config: OuroConfig): string[] {
   if (config.integrations.grafana.enabled) required.push("grafana");
   if (config.storage.mode === "s3") required.push("storage");
   return required;
+}
+
+async function loadIntegrationSecrets(
+  config: OuroConfig,
+  secrets: CollectedSecrets,
+): Promise<void> {
+  for (const name of requiredIntegrationSecrets(config)) {
+    const filePath = path.join(
+      configDir(config),
+      "secrets",
+      SECRET_FILES[name as "slack" | "notion" | "grafana" | "storage"],
+    );
+    if (!secrets.integrationSecrets[name]) {
+      if (!existsSync(filePath)) {
+        throw new Error(
+          `Integration ${name} is enabled but its credentials were not collected and ${filePath} does not exist. ` +
+            "Provide credentials interactively or create the protected secret file before non-interactive setup.",
+        );
+      }
+      secrets.integrationSecrets[name] = await readSecretEnv(filePath);
+    }
+  }
 }
 
 export async function runSetup(options: SetupOptions): Promise<void> {
@@ -171,18 +215,9 @@ export async function runSetup(options: SetupOptions): Promise<void> {
     validateConfig(config);
     config.deploymentRoot = path.resolve(config.deploymentRoot);
 
-    for (const name of requiredIntegrationSecrets(config)) {
-      const filePath = path.join(
-        configDir(config),
-        "secrets",
-        SECRET_FILES[name as "slack" | "notion" | "grafana" | "storage"],
-      );
-      if (!secrets.integrationSecrets[name] && !existsSync(filePath)) {
-        throw new Error(
-          `Integration ${name} is enabled but its credentials were not collected and ${filePath} does not exist. ` +
-            "Provide credentials interactively or create the protected secret file before non-interactive setup.",
-        );
-      }
+    await loadIntegrationSecrets(config, secrets);
+    for (const note of await validateIntegrations(config, secrets.integrationSecrets)) {
+      console.log(note);
     }
 
     if (config.database.mode === "external" && !existingInstall) {
@@ -198,8 +233,13 @@ export async function runSetup(options: SetupOptions): Promise<void> {
           "External database credentials are required: set OURO_DB_PASSWORD or pre-create config/secrets/database.env with PGPASSWORD.",
         );
       }
-      await validateExternalDatabase(config.database, secrets.databasePassword);
-      console.log("External PostgreSQL connectivity, version and privileges validated.");
+      const result = await validateExternalDatabase(config.database, secrets.databasePassword);
+      if (!result.backupCapability.backupCapable) {
+        throw new Error(
+          `External PostgreSQL backup capability could not be verified: server is ${result.backupCapability.inRecovery ? "in recovery" : `using WAL level ${result.backupCapability.walLevel}`}.`,
+        );
+      }
+      console.log(`External PostgreSQL validated: version ${result.version}, migration privileges OK, backup capability OK.`);
     }
 
     // All preflight checks precede directory creation, secret writes or Docker.

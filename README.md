@@ -36,6 +36,8 @@ For external PostgreSQL, set `OURO_DB_PASSWORD` only in the process environment.
 - Configuration schema validation shared across modes.
 - Local PostgreSQL through the versioned `infrastructure/compose/docker-compose.yaml`, with private networking, a persistent data directory and health-gated startup. External mode validates connectivity, version and `CREATE` privilege and provisions no second database.
 - Configuration, generated internal database credentials and optional integration secrets outside the Git tree. Secret files are mode `0600`; existing files are preserved on retries.
+- Optional Slack, Notion and Grafana connections are validated for reachability and authorization before provisioning. Slack reports messaging, file import and channel provisioning capabilities from its granted scopes.
+- Interactive setup also collects Grafana alert callback preference, Slack channel mappings, backup retention and the Hermes state directory.
 - Local-only dashboard address `http://127.0.0.1:26925`. No dashboard port is published and no public listener is created.
 - Setup report at `<deploymentRoot>/config/last-setup-report.json`.
 
@@ -68,7 +70,7 @@ A supplied dashboard domain receives DNS validation and a report note only until
 
 - Hermes is treated as the future agent runtime. Its state directory and configuration placeholder exist, but runtime settings wait for the agent-execution milestone. The docs name Hermes without defining it; confirm this assumption before runtime integration.
 - Minimum PostgreSQL major version for external validation is provisionally 14. Local PostgreSQL defaults to `postgres:16-alpine`.
-- Preflight minima are provisionally 2 GiB memory and 10 GiB disk. Exact production sizing remains open.
+- Preflight minima are provisionally 2 GiB memory and 10 GiB disk. Exact production sizing remains open. Docker Engine requires 20.10.0 or newer, Docker Compose requires 2.20.0 or newer, and local development on macOS requires Darwin kernel 21 (macOS 12) or newer.
 - Production preflight requires Linux. Local development supports Linux and macOS. Automatic Docker installation waits for the documented supported-distribution matrix.
 - `docs/4.SystemDesign.md` section 1 calls Slack the active surface, conflicting with the canonical-dashboard model everywhere else. The CLI follows `1.PoC.md` and `5.Setup.md`: native messaging/dashboard are defaults; Slack is optional.
 - Backup retention, recovery objectives, secrets-manager integration and image release strategy remain documentation decisions, not invented CLI defaults.

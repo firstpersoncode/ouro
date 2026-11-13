@@ -11,6 +11,22 @@ export const MIN_POSTGRES_MAJOR = 14;
 export interface ExternalDatabaseResult {
   version: string;
   canCreate: boolean;
+  backupCapability: {
+    inRecovery: boolean;
+    walLevel: string;
+    backupCapable: boolean;
+  };
+}
+
+/**
+ * A provisional external-backup capability check: the server must be a
+ * writable primary with WAL logging at least at the `replica` level. Full
+ * backup/restore exercises remain a later increment.
+ */
+export function isExternalDatabaseBackupCapable(
+  info: Pick<ExternalDatabaseResult["backupCapability"], "inRecovery" | "walLevel">,
+): boolean {
+  return !info.inRecovery && info.walLevel !== "minimal";
 }
 
 export async function validateExternalDatabase(
@@ -51,7 +67,19 @@ export async function validateExternalDatabase(
         `Database user ${config.user} lacks CREATE on ${config.name}; migration privileges are required.`,
       );
     }
-    return { version, canCreate };
+    const backupResult = await client.query<{
+      inRecovery: boolean;
+      walLevel: string;
+    }>(
+      "SELECT pg_is_in_recovery() AS \"inRecovery\", current_setting('wal_level') AS \"walLevel\"",
+    );
+    const backupCapability = {
+      inRecovery: backupResult.rows[0]?.inRecovery === true,
+      walLevel: backupResult.rows[0]?.walLevel ?? "",
+      backupCapable: false,
+    };
+    backupCapability.backupCapable = isExternalDatabaseBackupCapable(backupCapability);
+    return { version, canCreate, backupCapability };
   } finally {
     await client.end().catch(() => undefined);
   }

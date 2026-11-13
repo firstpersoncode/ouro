@@ -76,6 +76,22 @@ test("generated internal secrets are distinct and sufficiently long", () => {
   assert.notEqual(first, second);
 });
 
+test("backup retention and Slack channel mapping are validated", () => {
+  const config = localFallbackConfig("local", "owner@example.com");
+  config.backup = { retentionDays: 0 };
+  assert.throws(() => validateConfig(config), /backup\.retentionDays/);
+
+  const configWithBadBackupType = localFallbackConfig("local", "owner@example.com") as unknown as {
+    backup: string;
+  };
+  configWithBadBackupType.backup = "invalid";
+  assert.throws(() => validateConfig(configWithBadBackupType), /backup must be a mapping/);
+
+  const configWithMapping = localFallbackConfig("local", "owner@example.com");
+  configWithMapping.integrations.slack.channelMapping = ["C1", ""];
+  assert.throws(() => validateConfig(configWithMapping), /channelMapping/);
+});
+
 test("secret files are mode 0600 and re-runs preserve existing values", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "ouro-cli-test-"));
   const first = await writeSecretFile(root, "database.env", {
