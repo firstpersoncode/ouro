@@ -6,11 +6,14 @@ import { configDir, SECRET_FILES, type OuroConfig, dataDir } from "../config.js"
 import { existsSync } from "node:fs";
 import { readSecretEnv } from "../secrets.js";
 
-function runDocker(args: string[], input?: string): string {
+const ORIGINAL_ENV = { ...process.env };
+
+function runDocker(args: string[], input?: string, env?: NodeJS.ProcessEnv): string {
   return execFileSync("docker", args, {
     encoding: "utf8",
     input,
     timeout: 180_000,
+    env: env ?? process.env,
   });
 }
 
@@ -34,7 +37,9 @@ function findLocalPostgresContainer(expectedDataDir: string): string | null {
         mounts.some(
           (mount) =>
             mount.Destination === "/var/lib/postgresql/data" &&
-            mount.Source === path.join(expectedDataDir, "postgres"),
+            (mount.Source === path.join(expectedDataDir, "postgres") ||
+              (typeof mount.Source === "string" &&
+                mount.Source.endsWith(`/${path.basename(expectedDataDir)}/postgres`))),
         )
       ) {
         return id;
@@ -80,12 +85,19 @@ export async function runSetupMigrations(
   }
 
   const expectedDataDir = dataDir(config);
-  // Docker Compose interpolation can be polluted by an inherited shell
-  // environment. Force the values derived from this installation's config.
-  delete process.env.COMPOSE_PROJECT_NAME;
-  process.env.OURO_CONFIG_DIR = configDir(config);
-  process.env.OURO_DATA_DIR = expectedDataDir;
-  const containerId = findLocalPostgresContainer(expectedDataDir);
+  const dockerEnv = { ...ORIGINAL_ENV };
+  delete dockerEnv.COMPOSE_PROJECT_NAME;
+  dockerEnv.OURO_CONFIG_DIR = configDir(config);
+  dockerEnv.OURO_DATA_DIR = expectedDataDir;
+
+  // The disposable container may not be visible to `docker ps` immediately
+  // after `up -d`. Wait for it before choosing the execution transport.
+  let containerId: string | null = null;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    containerId = findLocalPostgresContainer(expectedDataDir);
+    if (containerId) break;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
 
   let projectName = "ouro-test";
   try {
@@ -125,7 +137,7 @@ export async function runSetupMigrations(
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
       if (containerId) {
-        runDocker(["exec", containerId, "pg_isready", "-U", config.database.user, "-d", config.database.name]);
+        runDocker(["exec", containerId, "pg_isready", "-U", config.database.user, "-d", "postgres"], undefined, dockerEnv);
       } else {
         runDocker([
           "compose",
@@ -142,8 +154,11 @@ export async function runSetupMigrations(
           "-U",
           config.database.user,
           "-d",
-          config.database.name,
-        ]);
+          "postgres",
+        ],
+        undefined,
+        dockerEnv,
+      );
       }
       ready = true;
       break;
@@ -152,7 +167,7 @@ export async function runSetupMigrations(
     }
   }
   if (!ready) {
-    throw new Error("Local PostgreSQL did not become ready before migration.");
+    throw new Error(`Local PostgreSQL did not become ready before migration. containerId=${containerId}`);
   }
 
   const adminBase = containerId
@@ -177,21 +192,21 @@ export async function runSetupMigrations(
         "ON_ERROR_STOP=1",
       ];
   try {
-    runDocker([...adminBase, "-c", `CREATE DATABASE "${config.database.name.replace(/"/g, '""')}"`]);
+    runDocker([...adminBase, "-c", `CREATE DATABASE "${config.database.name.replace(/"/g, '""')}"`], undefined, dockerEnv);
   } catch {
     // Database already exists or cannot be created by this user.
   }
 
   const createTableSql = "CREATE TABLE IF NOT EXISTS migration_history (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());";
-  runDocker([...baseArgs, "-c", createTableSql]);
+  runDocker([...baseArgs, "-c", createTableSql], undefined, dockerEnv);
 
   const applied: string[] = [];
   for (const migration of MIGRATIONS) {
     const id = migration.id.replace(/'/g, "''");
-    const existing = runDocker([...baseArgs, "-tAc", "SELECT id FROM migration_history WHERE id = '" + id + "';"]);
+    const existing = runDocker([...baseArgs, "-tAc", "SELECT id FROM migration_history WHERE id = '" + id + "';"], undefined, dockerEnv);
     if (existing.trim()) continue;
     const migrationSql = "BEGIN; " + migration.sql + "\nINSERT INTO migration_history (id) VALUES ('" + id + "'); COMMIT;";
-    runDocker([...baseArgs, "-f", "/dev/stdin"], migrationSql);
+    runDocker([...baseArgs, "-f", "/dev/stdin"], migrationSql, dockerEnv);
     applied.push(migration.id);
   }
   return applied;
