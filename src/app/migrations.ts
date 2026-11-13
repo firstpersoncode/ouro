@@ -125,6 +125,21 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    id: "0004_dashboard_sessions",
+    sql: `
+      CREATE TABLE dashboard_sessions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        token_hash TEXT NOT NULL UNIQUE,
+        actor_id TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        expires_at TIMESTAMPTZ NOT NULL,
+        revoked_at TIMESTAMPTZ
+      );
+      CREATE INDEX dashboard_sessions_token_hash_idx ON dashboard_sessions (token_hash);
+    `,
+  },
 ];
 
 export interface MigrationRunnerOptions {

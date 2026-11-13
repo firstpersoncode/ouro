@@ -8,6 +8,7 @@ import { createMemoryDashboardStore, createPgDashboardStore, type DashboardStore
 import { internalError, methodNotAllowed, notFound, sendError, sendJson } from "./http.js";
 import { createLogger, type Logger } from "./logging.js";
 import type { Authenticator } from "./auth.js";
+import { createMemorySessionStore, createPgSessionStore, type SessionStore } from "./sessions.js";
 
 export interface ApiOptions {
   /** Port to bind. Defaults to 3000 for local development. */
@@ -16,6 +17,8 @@ export interface ApiOptions {
   logger?: Logger;
   /** Optional bearer-token authenticator for protected routes. */
   authenticator?: Authenticator;
+  /** Optional owner session store. */
+  sessionStore?: SessionStore;
   /** Optional dashboard data source. */
   dashboardStore?: DashboardStore;
   /** Directory containing the built React dashboard. */
@@ -90,11 +93,115 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
     }
   }
 
+  const authenticator = options.authenticator;
+  const sessionStore = options.sessionStore ?? createMemorySessionStore();
+
+  function parseCookies(header: string | undefined): Record<string, string> {
+    const result: Record<string, string> = {};
+    if (!header) return result;
+    for (const part of header.split(";")) {
+      const index = part.indexOf("=");
+      if (index > 0) {
+        const key = part.slice(0, index).trim();
+        const value = part.slice(index + 1).trim();
+        result[key] = decodeURIComponent(value);
+      }
+    }
+    return result;
+  }
+
+  async function readJsonBody(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<Record<string, unknown> | null> {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const MAX = 64 * 1024;
+    for await (const chunk of req) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buffer.length;
+      if (size > MAX) {
+        sendError(res, 413, "request_too_large", "Request body is too large.");
+        return null;
+      }
+      chunks.push(buffer);
+    }
+    const raw = Buffer.concat(chunks).toString("utf8");
+    if (!raw.trim()) return {};
+    const contentType = String(req.headers["content-type"] ?? "");
+    if (!contentType.toLowerCase().startsWith("application/json")) {
+      sendError(res, 415, "invalid_content_type", "Content-Type must be application/json.");
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        sendError(res, 400, "invalid_json", "Request body must be a JSON object.");
+        return null;
+      }
+      return parsed as Record<string, unknown>;
+    } catch {
+      sendError(res, 400, "invalid_json", "Request body is not valid JSON.");
+      return null;
+    }
+  }
+
+  async function actorFromRequest(req: http.IncomingMessage): Promise<import("./auth.js").Actor | null> {
+    if (authenticator) {
+      const actor = authenticator.authenticate({ authorization: req.headers.authorization });
+      if (actor) return actor;
+    }
+    const cookies = parseCookies(req.headers.cookie);
+    const token = cookies.ouro_session;
+    if (token) {
+      const actor = await sessionStore.validateSession(token);
+      if (actor) return actor;
+    }
+    return null;
+  }
+
+  function isSecureRequest(req: http.IncomingMessage): boolean {
+    if (req.headers["x-forwarded-proto"] === "https") return true;
+    return Boolean((req.socket as { encrypted?: boolean }).encrypted);
+  }
+
+  function setSessionCookie(res: http.ServerResponse, token: string, req: http.IncomingMessage): void {
+    const parts = [
+      `ouro_session=${encodeURIComponent(token)}`,
+      "HttpOnly",
+      "Path=/",
+      "SameSite=Lax",
+      `Max-Age=${8 * 60 * 60}`,
+    ];
+    if (isSecureRequest(req)) parts.push("Secure");
+    res.setHeader("Set-Cookie", parts.join("; "));
+  }
+
+  function clearSessionCookie(res: http.ServerResponse, req: http.IncomingMessage): void {
+    const parts = ["ouro_session=", "HttpOnly", "Path=/", "SameSite=Lax", "Max-Age=0"];
+    if (isSecureRequest(req)) parts.push("Secure");
+    res.setHeader("Set-Cookie", parts.join("; "));
+  }
+
+  function isAuthPath(path: string): boolean {
+    return (
+      path === "/api/auth/login" ||
+      path === "/api/login" ||
+      path === "/login" ||
+      path === "/api/auth/logout" ||
+      path === "/api/logout" ||
+      path === "/logout" ||
+      path === "/api/auth/session" ||
+      path === "/api/session"
+    );
+  }
+
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const requestPath = url.pathname;
-    res.setHeader("X-Request-Id", randomUUID());
-    logger.info("request", { method: req.method, path: requestPath });
+    const requestId = randomUUID();
+    res.setHeader("X-Request-Id", requestId);
+    logger.info("request", { requestId, method: req.method, path: requestPath });
 
     void (async () => {
       try {
@@ -132,10 +239,12 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
           }
         }
 
-        if (req.method !== "GET") {
+        const method = req.method ?? "GET";
+        if (method !== "GET" && method !== "POST") {
           methodNotAllowed(res);
           return;
         }
+
         if (requestPath === "/health") {
           sendJson(res, 200, { status: "ok" });
           return;
@@ -145,24 +254,56 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
           sendJson(res, 200, { status: status.database === "ready" ? "ready" : "not-ready", checks: { database: status.database } });
           return;
         }
-        if (requestPath === "/api/status") {
-          sendJson(res, 200, await dashboardStore.status());
-          return;
-        }
-        if (requestPath === "/api/documents") {
-          sendJson(res, 200, await dashboardStore.listDocuments());
-          return;
-        }
-        if (requestPath === "/api/conversations") {
-          sendJson(res, 200, await dashboardStore.listConversations());
-          return;
-        }
-        if (requestPath === "/me") {
-          if (!options.authenticator) {
+
+        // Auth routes
+        if (requestPath === "/api/auth/login" || requestPath === "/api/login" || requestPath === "/login") {
+          if (method !== "POST") {
+            methodNotAllowed(res);
+            return;
+          }
+          if (!authenticator) {
             sendError(res, 503, "authenticator_not_configured", "Authentication is not configured.");
             return;
           }
-          const actor = options.authenticator.authenticate({ authorization: req.headers.authorization });
+          const body = await readJsonBody(req, res);
+          if (body === null) return;
+          const tokenCandidate =
+            (typeof body.token === "string" && body.token) ||
+            (typeof body.password === "string" && body.password) ||
+            (typeof body.ownerToken === "string" && body.ownerToken) ||
+            null;
+          const authorization =
+            typeof body.authorization === "string" ? body.authorization : tokenCandidate ? `Bearer ${tokenCandidate}` : req.headers.authorization;
+          const actor = authenticator.authenticate({ authorization });
+          if (!actor || actor.role !== "owner") {
+            sendError(res, 401, "unauthorized", "Authentication required.");
+            return;
+          }
+          const sessionToken = await sessionStore.createSession(actor);
+          setSessionCookie(res, sessionToken, req);
+          sendJson(res, 200, actor);
+          return;
+        }
+
+        if (requestPath === "/api/auth/logout" || requestPath === "/api/logout" || requestPath === "/logout") {
+          if (method !== "POST") {
+            methodNotAllowed(res);
+            return;
+          }
+          const cookies = parseCookies(req.headers.cookie);
+          if (cookies.ouro_session) await sessionStore.revokeSession(cookies.ouro_session);
+          clearSessionCookie(res, req);
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+
+        if (requestPath === "/api/auth/session" || requestPath === "/api/session") {
+          if (method !== "GET") {
+            methodNotAllowed(res);
+            return;
+          }
+          const actor = await actorFromRequest(req);
           if (!actor) {
             sendError(res, 401, "unauthorized", "Authentication required.");
             return;
@@ -170,13 +311,59 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
           sendJson(res, 200, actor);
           return;
         }
+
+        // Protected canonical reads require an owner.
+        const protectedOwnerPaths = new Set(["/api/status", "/api/documents", "/api/conversations"]);
+        if (protectedOwnerPaths.has(requestPath)) {
+          const actor = await actorFromRequest(req);
+          if (!actor) {
+            sendError(res, 401, "unauthorized", "Authentication required.");
+            return;
+          }
+          if (actor.role !== "owner") {
+            sendError(res, 403, "forbidden", "Insufficient role.");
+            return;
+          }
+          if (requestPath === "/api/status") {
+            sendJson(res, 200, await dashboardStore.status());
+            return;
+          }
+          if (requestPath === "/api/documents") {
+            sendJson(res, 200, await dashboardStore.listDocuments());
+            return;
+          }
+          if (requestPath === "/api/conversations") {
+            sendJson(res, 200, await dashboardStore.listConversations());
+            return;
+          }
+        }
+
+        if (requestPath === "/me") {
+          const actor = await actorFromRequest(req);
+          if (!actor) {
+            // Fall back to bearer-only authenticator behavior for compatibility.
+            if (authenticator) {
+              const bearerActor = authenticator.authenticate({ authorization: req.headers.authorization });
+              if (bearerActor) {
+                sendJson(res, 200, bearerActor);
+                return;
+              }
+            }
+            sendError(res, 401, "unauthorized", "Authentication required.");
+            return;
+          }
+          sendJson(res, 200, actor);
+          return;
+        }
+
         if (requestPath.startsWith("/api/")) {
-          notFound(res, req.method ?? "", requestPath);
+          notFound(res, method, requestPath);
           return;
         }
         await serveDashboard(res, requestPath);
       } catch (error) {
-        internalError(res, error);
+        logger.error("request_failed", { requestId, error: error instanceof Error ? error.message : String(error) });
+        sendError(res, 500, "internal_server_error", "Internal server error.");
       }
     })();
   });
@@ -194,6 +381,7 @@ export async function startApi(options: ApiOptions = {}): Promise<http.Server> {
   const server = createApiServer({
     ...options,
     dashboardStore: options.dashboardStore ?? (client ? createPgDashboardStore(client) : createMemoryDashboardStore()),
+    sessionStore: options.sessionStore ?? (client ? createPgSessionStore(client) : createMemorySessionStore()),
   });
   if (client) {
     server.on("close", () => {
