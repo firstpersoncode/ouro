@@ -14,22 +14,32 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && npx vite build",
     "test": "npm run build && node --test dist/test/*.test.js",
     "prepack": "npm run build",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.app.json",
+    "dev:dashboard": "npx vite",
     "app": "node dist/src/app/api.js",
     "worker": "node dist/src/app/worker.js",
     "migrate": "node dist/src/app/migrate.js",
     "reconcile": "node dist/src/app/reconcile.js"
   },
   "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/material": "^9.5.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "pg": "^8.13.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "yaml": "^2.7.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
-    "typescript": "^5.7.0"
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^5.7.0",
+    "vite": "^8.3.8"
   }
 }

@@ -35,6 +35,96 @@ export const MIGRATIONS: Migration[] = [
         WHERE status = 'pending';
     `,
   },
+  {
+    id: "0002_documentation",
+    sql: `
+      CREATE TABLE documents (
+        id UUID PRIMARY KEY,
+        parent_id UUID REFERENCES documents(id) ON DELETE CASCADE,
+        sibling_order INTEGER NOT NULL DEFAULT 0,
+        page_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content_blocks JSONB NOT NULL DEFAULT '[]',
+        metadata JSONB NOT NULL DEFAULT '{}',
+        owner_id TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE document_revisions (
+        id UUID PRIMARY KEY,
+        document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        content_blocks JSONB NOT NULL DEFAULT '[]',
+        metadata JSONB NOT NULL DEFAULT '{}',
+        actor_id TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (document_id, revision)
+      );
+      CREATE TABLE document_provider_mappings (
+        id UUID PRIMARY KEY,
+        document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        provider_workspace_id TEXT,
+        provider_page_id TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (provider, provider_workspace_id, provider_page_id)
+      );
+      CREATE TABLE document_sync_state (
+        id UUID PRIMARY KEY,
+        document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        cursor TEXT,
+        last_success_at TIMESTAMPTZ,
+        error TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (document_id, provider)
+      );
+    `,
+  },
+  {
+    id: "0003_messaging",
+    sql: `
+      CREATE TABLE conversations (
+        id UUID PRIMARY KEY,
+        title TEXT NOT NULL,
+        conversation_type TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE conversation_provider_mappings (
+        id UUID PRIMARY KEY,
+        conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        provider_workspace_id TEXT,
+        provider_channel_id TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (provider, provider_workspace_id, provider_channel_id)
+      );
+      CREATE TABLE messages (
+        id UUID PRIMARY KEY,
+        conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        thread_root_message_id UUID REFERENCES messages(id) ON DELETE CASCADE,
+        sender_id TEXT NOT NULL,
+        sender_role TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE message_attachments (
+        id UUID PRIMARY KEY,
+        message_id UUID NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        file_name TEXT NOT NULL,
+        mime_type TEXT,
+        size_bytes BIGINT,
+        storage_key TEXT NOT NULL,
+        metadata JSONB NOT NULL DEFAULT '{}',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];
 
 export interface MigrationRunnerOptions {

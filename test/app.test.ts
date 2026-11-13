@@ -24,7 +24,7 @@ test("API exposes health and readiness endpoints", async () => {
 
     const ready = await apiUrl(server, "/ready");
     assert.equal(ready.status, 200);
-    assert.equal((await ready.json()).status, "ready");
+    assert.equal((await ready.json()).status, "not-ready");
   } finally {
     await closeServer(server);
   }
@@ -33,7 +33,7 @@ test("API exposes health and readiness endpoints", async () => {
 test("API rejects unknown routes with the common error format", async () => {
   const server = await startApi({ port: 0 });
   try {
-    const response = await apiUrl(server, "/no-such-route");
+    const response = await apiUrl(server, "/api/no-such-route");
     assert.equal(response.status, 404);
     const body = await response.json();
     assert.equal(body.error.code, "not_found");

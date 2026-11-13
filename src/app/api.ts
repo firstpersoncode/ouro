@@ -1,5 +1,10 @@
+import fs from "node:fs/promises";
 import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { createMemoryDashboardStore, createPgDashboardStore, type DashboardStore } from "./dashboardStore.js";
 import { internalError, methodNotAllowed, notFound, sendError, sendJson } from "./http.js";
 import { createLogger, type Logger } from "./logging.js";
 import type { Authenticator } from "./auth.js";
@@ -7,70 +12,152 @@ import type { Authenticator } from "./auth.js";
 export interface ApiOptions {
   /** Port to bind. Defaults to 3000 for local development. */
   port?: number;
+  host?: string;
   logger?: Logger;
   /** Optional bearer-token authenticator for protected routes. */
   authenticator?: Authenticator;
+  /** Optional dashboard data source. */
+  dashboardStore?: DashboardStore;
+  /** Directory containing the built React dashboard. */
+  dashboardDir?: string;
+  /** Optional database connection string for the API process. */
+  databaseUrl?: string;
 }
 
 export function createApiServer(options: ApiOptions = {}): http.Server {
   const logger = options.logger ?? createLogger("api");
+  const dashboardStore = options.dashboardStore ?? createMemoryDashboardStore();
+  const dashboardDir = options.dashboardDir ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dashboard");
+
+  async function serveDashboard(res: http.ServerResponse, requestPath: string): Promise<void> {
+    const relativePath = requestPath === "/" ? "index.html" : path.normalize(requestPath).replace(/^[/\\]+/, "");
+    const resolvedPath = path.resolve(dashboardDir, relativePath);
+    if (!resolvedPath.startsWith(dashboardDir + path.sep)) {
+      notFound(res, "GET", requestPath);
+      return;
+    }
+    try {
+      const stat = await fs.stat(resolvedPath);
+      if (!stat.isFile()) throw new Error("not a file");
+      const body = await fs.readFile(resolvedPath);
+      res.statusCode = 200;
+      res.setHeader("Content-Type", contentTypeFor(resolvedPath));
+      res.end(body);
+    } catch {
+      try {
+        const index = await fs.readFile(path.join(dashboardDir, "index.html"));
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(index);
+      } catch {
+        notFound(res, "GET", requestPath);
+      }
+    }
+  }
+
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    const path = url.pathname;
+    const requestPath = url.pathname;
     res.setHeader("X-Request-Id", randomUUID());
-    logger.info("request", { method: req.method, path });
+    logger.info("request", { method: req.method, path: requestPath });
 
-    if (req.method !== "GET") {
-      methodNotAllowed(res);
-      return;
-    }
-    if (path === "/health") {
-      sendJson(res, 200, { status: "ok" });
-      return;
-    }
-    if (path === "/ready") {
-      // Readiness is intentionally incomplete until the database and migrations
-      // are wired into the application in a later phase.
-      sendJson(res, 200, { status: "ready", checks: { database: "not-configured" } });
-      return;
-    }
-    if (path === "/me") {
-      if (!options.authenticator) {
-        sendError(res, 503, "authenticator_not_configured", "Authentication is not configured.");
-        return;
+    void (async () => {
+      try {
+        if (req.method !== "GET") {
+          methodNotAllowed(res);
+          return;
+        }
+        if (requestPath === "/health") {
+          sendJson(res, 200, { status: "ok" });
+          return;
+        }
+        if (requestPath === "/ready") {
+          const status = await dashboardStore.status();
+          sendJson(res, 200, { status: status.database === "ready" ? "ready" : "not-ready", checks: { database: status.database } });
+          return;
+        }
+        if (requestPath === "/api/status") {
+          sendJson(res, 200, await dashboardStore.status());
+          return;
+        }
+        if (requestPath === "/api/documents") {
+          sendJson(res, 200, await dashboardStore.listDocuments());
+          return;
+        }
+        if (requestPath === "/api/conversations") {
+          sendJson(res, 200, await dashboardStore.listConversations());
+          return;
+        }
+        if (requestPath === "/me") {
+          if (!options.authenticator) {
+            sendError(res, 503, "authenticator_not_configured", "Authentication is not configured.");
+            return;
+          }
+          const actor = options.authenticator.authenticate({ authorization: req.headers.authorization });
+          if (!actor) {
+            sendError(res, 401, "unauthorized", "Authentication required.");
+            return;
+          }
+          sendJson(res, 200, actor);
+          return;
+        }
+        if (requestPath.startsWith("/api/")) {
+          notFound(res, req.method ?? "", requestPath);
+          return;
+        }
+        await serveDashboard(res, requestPath);
+      } catch (error) {
+        internalError(res, error);
       }
-      const actor = options.authenticator.authenticate({ authorization: req.headers.authorization });
-      if (!actor) {
-        sendError(res, 401, "unauthorized", "Authentication required.");
-        return;
-      }
-      sendJson(res, 200, actor);
-      return;
-    }
-    notFound(res, req.method ?? "", path);
+    })();
   });
 }
 
 export async function startApi(options: ApiOptions = {}): Promise<http.Server> {
   const logger = options.logger ?? createLogger("api");
   const port = options.port ?? Number.parseInt(process.env.PORT ?? "3000", 10);
-  const server = createApiServer(options);
+  const host = options.host ?? process.env.HOST ?? "127.0.0.1";
+  let client: Client | undefined;
+  if (options.databaseUrl) {
+    client = new Client({ connectionString: options.databaseUrl });
+    await client.connect();
+  }
+  const server = createApiServer({
+    ...options,
+    dashboardStore: options.dashboardStore ?? (client ? createPgDashboardStore(client) : createMemoryDashboardStore()),
+  });
+  if (client) {
+    server.on("close", () => {
+      void client!.end().catch(() => undefined);
+    });
+  }
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "0.0.0.0", () => {
+    server.listen(port, host, () => {
       server.off("error", reject);
       resolve();
     });
   });
-  logger.info("api started", { port });
+  logger.info("api started", { host, port, dashboard: "enabled" });
   return server;
 }
 
 if (process.argv[1]?.endsWith("app/api.js")) {
-  const server = await startApi();
+  const databaseUrl = process.env.DATABASE_URL;
+  const server = await startApi({ databaseUrl });
   const shutdown = () => {
     server.close(() => process.exit(0));
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 }
+
+function contentTypeFor(filePath: string): string {
+  if (filePath.endsWith(".html")) return "text/html; charset=utf-8";
+  if (filePath.endsWith(".js")) return "text/javascript; charset=utf-8";
+  if (filePath.endsWith(".css")) return "text/css; charset=utf-8";
+  if (filePath.endsWith(".json")) return "application/json";
+  if (filePath.endsWith(".svg")) return "image/svg+xml";
+  return "application/octet-stream";
+}
+
