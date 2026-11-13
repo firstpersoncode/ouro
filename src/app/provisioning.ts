@@ -3,6 +3,7 @@ import path from "node:path";
 import pg from "pg";
 import { MIGRATIONS, applyMigrations } from "./migrations.js";
 import { configDir, SECRET_FILES, type OuroConfig, dataDir } from "../config.js";
+import { existsSync } from "node:fs";
 import { readSecretEnv } from "../secrets.js";
 
 function runDocker(args: string[], input?: string): string {
@@ -52,17 +53,21 @@ export async function runSetupMigrations(
   if (config.database.mode === "external") {
     const secretPath = path.join(configDir(config), "secrets", SECRET_FILES.database);
     let secret: Record<string, string> = {};
-    try {
+    if (existsSync(secretPath)) {
       secret = await readSecretEnv(secretPath);
-    } catch {
-      // The caller may supply the password directly, for example in tests.
+    } else if (!options.databasePassword && !process.env.OURO_DB_PASSWORD) {
+      throw new Error(`Missing database secret file: ${secretPath}`);
+    }
+    const password = options.databasePassword ?? secret.PGPASSWORD ?? process.env.OURO_DB_PASSWORD;
+    if (!password) {
+      throw new Error("External database password is required.");
     }
     const client = new pg.Client({
       host: config.database.host,
       port: config.database.port,
       database: config.database.name,
       user: config.database.user,
-      password: options.databasePassword ?? secret.PGPASSWORD ?? process.env.OURO_DB_PASSWORD,
+      password,
       connectionTimeoutMillis: 10_000,
       ...(config.database.tls ? { ssl: { rejectUnauthorized: true } } : {}),
     });
