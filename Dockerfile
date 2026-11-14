@@ -12,7 +12,7 @@ RUN npm run build
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
-ENV BACKEND_URL=http://127.0.0.1:3001
+ENV OURO_API_URL=http://127.0.0.1:3001
 ENV OURO_DASHBOARD_ORIGIN=http://127.0.0.1:26925
 ENV DASHBOARD_ORIGIN=http://127.0.0.1:26925
 COPY package*.json ./
@@ -23,4 +23,4 @@ COPY --from=build /app/src/dashboard ./src/dashboard
 COPY --from=build /app/drizzle ./drizzle
 COPY infrastructure ./infrastructure
 ENV HOST=0.0.0.0 PORT=3000
-CMD ["sh", "-c", "if [ -z \"$CSRF_TOKEN\" ]; then export CSRF_TOKEN=$(node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"); fi; export OURO_CSRF_TOKEN=$CSRF_TOKEN; sleep 6; export PORT=3001; export HOST=127.0.0.1; node dist/src/app/api.js >/tmp/api.log 2>&1 & sleep 2; export PORT=3000; export HOST=0.0.0.0; cd /app/dashboard && /app/node_modules/.bin/next start -p 3000 -H 0.0.0.0"]
+CMD ["sh", "-c", "if [ -z \"$CSRF_TOKEN\" ]; then export CSRF_TOKEN=$(node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"); fi; export OURO_CSRF_TOKEN=$CSRF_TOKEN; sleep 6; export PORT=3001; export HOST=127.0.0.1; node dist/src/app/api.js >/tmp/api.log 2>&1 & sleep 2; export PORT=3000; export HOST=0.0.0.0; cd /app/src/dashboard && /app/node_modules/.bin/next start -p 3000 -H 0.0.0.0"]

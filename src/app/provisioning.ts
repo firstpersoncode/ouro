@@ -198,45 +198,55 @@ export async function runSetupMigrations(
     // Database already exists or cannot be created by this user.
   }
 
-  const migrationFile = path.resolve(
+  const migrationsFolder = path.resolve(
     path.dirname(new URL(import.meta.url).pathname),
-    "../../drizzle/0000_initial.sql",
+    "../../drizzle",
   );
-  const migrationSqlRaw = readFileSync(migrationFile, "utf8");
-  const migrationTag = "0000_initial";
-  const migrationHash = crypto.createHash("sha256").update(migrationSqlRaw).digest("hex");
+  const journalPath = path.join(migrationsFolder, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+    entries: Array<{ tag: string }>;
+  };
 
-  let alreadyApplied = false;
-  try {
-    const existing = runDocker(
-      [...baseArgs, "-tAc", `SELECT count(*) FROM drizzle.__drizzle_migrations WHERE hash = '${migrationHash}';`],
-      undefined,
-      dockerEnv,
-    ).trim();
-    alreadyApplied = existing !== "0";
-  } catch {
-    alreadyApplied = false;
+  const applied: string[] = [];
+  for (const entry of journal.entries) {
+    const tag = entry.tag;
+    const migrationFile = path.join(migrationsFolder, `${tag}.sql`);
+    const migrationSqlRaw = readFileSync(migrationFile, "utf8");
+    const migrationHash = crypto.createHash("sha256").update(migrationSqlRaw).digest("hex");
+
+    let alreadyApplied = false;
+    try {
+      const existing = runDocker(
+        [...baseArgs, "-tAc", `SELECT count(*) FROM drizzle.__drizzle_migrations WHERE hash = '${migrationHash}';`],
+        undefined,
+        dockerEnv,
+      ).trim();
+      alreadyApplied = existing !== "0";
+    } catch {
+      alreadyApplied = false;
+    }
+    if (alreadyApplied) continue;
+
+    const statements = migrationSqlRaw
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim())
+      .filter(Boolean)
+      .map((statement) =>
+        statement
+          .replace(/CREATE TABLE "/g, 'CREATE TABLE IF NOT EXISTS "')
+          .replace(/CREATE INDEX "/g, 'CREATE INDEX IF NOT EXISTS "')
+          .replace(/CREATE UNIQUE INDEX "/g, 'CREATE UNIQUE INDEX IF NOT EXISTS "'),
+      );
+    const migrationSql = [
+      "BEGIN;",
+      "CREATE SCHEMA IF NOT EXISTS drizzle;",
+      "CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);",
+      ...statements,
+      `INSERT INTO drizzle.__drizzle_migrations (hash, created_at) SELECT '${migrationHash}', ${Date.now()} WHERE NOT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations WHERE hash = '${migrationHash}');`,
+      "COMMIT;",
+    ].join("\n");
+    runDocker([...baseArgs, "-f", "/dev/stdin"], migrationSql, dockerEnv);
+    applied.push(tag);
   }
-  if (alreadyApplied) return [];
-
-  const statements = migrationSqlRaw
-    .split("--> statement-breakpoint")
-    .map((statement) => statement.trim())
-    .filter(Boolean)
-    .map((statement) =>
-      statement
-        .replace(/CREATE TABLE "/g, 'CREATE TABLE IF NOT EXISTS "')
-        .replace(/CREATE INDEX "/g, 'CREATE INDEX IF NOT EXISTS "')
-        .replace(/CREATE UNIQUE INDEX "/g, 'CREATE UNIQUE INDEX IF NOT EXISTS "'),
-    );
-  const migrationSql = [
-    "BEGIN;",
-    "CREATE SCHEMA IF NOT EXISTS drizzle;",
-    "CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);",
-    ...statements,
-    `INSERT INTO drizzle.__drizzle_migrations (hash, created_at) SELECT '${migrationHash}', ${Date.now()} WHERE NOT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations WHERE hash = '${migrationHash}');`,
-    "COMMIT;",
-  ].join("\n");
-  runDocker([...baseArgs, "-f", "/dev/stdin"], migrationSql, dockerEnv);
-  return [migrationTag];
+  return applied;
 }

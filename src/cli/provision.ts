@@ -20,7 +20,7 @@ import {
   SECRET_FILES,
   type OuroConfig,
 } from "./config.js";
-import { generateInternalSecret, writeSecretFile, readSecretEnv } from "./secrets.js";
+import { generateInternalSecret, writeSecretFile } from "./secrets.js";
 import { runSetupMigrations } from "../app/provisioning.js";
 
 const exec = promisify(execFile);

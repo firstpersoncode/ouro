@@ -1,6 +1,6 @@
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { documents, conversations, migrationHistory } from "./schema.js";
+import { documents, conversations } from "./schema.js";
 import { sql, desc } from "drizzle-orm";
 
 export interface DashboardStatus {
@@ -50,12 +50,12 @@ export function createPgDashboardStore(client: pg.ClientBase): DashboardStore {
     async status() {
       const docCount = await db.select({ count: sql<number>`count(*)::int` }).from(documents);
       const convCount = await db.select({ count: sql<number>`count(*)::int` }).from(conversations);
-      const migCount = await db.select({ count: sql<number>`count(*)::int` }).from(migrationHistory);
+      const migCount = await db.execute(sql`SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`);
       return {
         database: "ready",
         documents: Number(docCount[0]?.count ?? 0),
         conversations: Number(convCount[0]?.count ?? 0),
-        migrations: Number(migCount[0]?.count ?? 0),
+        migrations: Number(migCount.rows?.[0]?.count ?? 0),
       };
     },
     async listDocuments() {
