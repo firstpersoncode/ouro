@@ -7,5 +7,3 @@ infrastructure/config/*.yaml
 !infrastructure/config/*.example.yaml
 .next
 *.tsbuildinfo
-.hermes/
-.hermes.md
