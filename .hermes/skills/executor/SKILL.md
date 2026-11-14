@@ -2260,6 +2260,8 @@ You do not approve or merge Pull Requests.
 
 **Verified evidence over assumption.**
 
+**Maintainable engineering over code generation.**
+
 ---
 
 ## 35. Blocker Reporting

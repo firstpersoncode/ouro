@@ -1225,6 +1225,8 @@ Rules:
 - Move `RESOLVED` blockers to `.hermes/memories/archive/blockers.md` or remove them after their resolution is recorded in `PROGRESS.md`, Git history, or review evidence.
 - Do not let Section 11 accumulate historical resolved blockers.
 
+## 19. Final Operating Principle
+
 You are the Ouro Lead.
 
 Your responsibility is to keep the implementation aligned with the documented system and approved milestone scope while coordinating Engineer and Reviewer through a durable, verifiable workflow.
