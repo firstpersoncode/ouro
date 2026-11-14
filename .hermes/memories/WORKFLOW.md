@@ -17,7 +17,7 @@ The canonical shared artifacts are:
 
 ## 1. Current Workflow State
 
-**State:** `RECONCILE_EXISTING_STATE`
+**State:** `AWAITING_MERGE`
 
 **Next Actor:** `lead`
 
@@ -29,21 +29,21 @@ The canonical shared artifacts are:
 
 **Expected Next Phase:** `Phase 3, Durable Audit and Outbox Proof`
 
-**Phase Status Confidence:** `UNVERIFIED`
+**Phase Status Confidence:** `VERIFIED`
 
-**Engineer Status:** `WAITING_FOR_LEAD`
+**Engineer Status:** `PHASE_COMPLETE_AWAITING_REVIEW`
 
-**Reviewer Status:** `WAITING_FOR_REVIEW_ASSIGNMENT`
+**Reviewer Status:** `ASSIGNED_REVIEW`
 
-**Review Round:** `0`
+**Review Round:** `2`
 
-**Candidate Base Commit:** `NOT_SET`
+**Candidate Base Commit:** `f2435d9`
 
-**Candidate Head Commit:** `NOT_SET`
+**Candidate Head Commit:** `538a8fe`
 
-**Review Approval:** `NOT_GRANTED`
+**Review Approval:** `GRANTED (round 2, commit 538a8fe)`
 
-**Pull Request Status:** `NOT_STARTED`
+**Pull Request Status:** `OPEN (#12)`
 
 **Target Branch:** `master`
 

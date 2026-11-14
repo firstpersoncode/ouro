@@ -1,0 +1,453 @@
+
+- Accurate/aligned: docs/6.RoadMap.md M1 exits 10/11 now have real evidence; docs/4.SystemDesign.md transaction/outbox expectations met.
+- No documentation changes in candidate range except PROGRESS.md and executor skill.
+- No outdated/contradictory documentation identified for Phase 3 scope.
+
+25.11 Remaining Risks and Questions
+
+- F1 (Medium): reliability under store-level failure during delivery; should be closed before PR or explicitly accepted as risk.
+- Reclaim is manual; automatic recovery worker is M3 scope — acceptable for M1.
+- In-memory store fidelity gap (F2) limits unit-test confidence for reclaim staleness.
+- Phase 4 (CI/CD, deployment) remains unimplemented; M1 not complete.
+
+25.12 Overall Assessment
+
+Partially Aligned. All documented Phase 3 exit criteria (M1 exits 10 and 11) are satisfied with real-PostgreSQL evidence and 58/58 tests pass, lint and build are clean. However, one Medium reliability weakness (F1: stranded claimed items when store.fail/complete throws) and two Low store-fidelity/cosmetic gaps (F2, F3) remain and should be addressed before the phase is considered fully production-ready. No Critical or High findings. No requirement is violated in the primary success path.
+
+25.13 Review Completion Status
+
+- Complete review scope inspected: Yes (8 commits, 16 files, full diff).
+- Relevant documentation consulted: Yes (all six docs + plan + progress).
+- Plan/progress traceability established: Yes.
+- Full Git diff inspected: Yes.
+- Engineering quality assessed: Yes.
+- Safe validation performed: Yes (build, lint, 58 tests).
+- Review limitations: Candidate range includes an unplanned executor-skill doc edit (F5, Informational); Phase 4 not in scope; external Postgres failure paths not re-run in this round (covered by Phase 1/2 evidence). No production deployment performed.
+────────────────────────────────────────
+
+─ 5m00s · read 5 files · ran 16 commands · 6:00 PM
+
+
+────────────────────────────────────────
+❯ Independent review round 2. Milestone M1 Ouro Foundation. Phase 3 Durable Audit and Outbox Proof. Base commit: f2435d9. Candidate HEAD: 538a8fe (master tip). Source branch: master. Review round: 2. Scope: verify corrections for F1 (processOutbox resilient batch handling), F2 (InMemoryOutboxStore.reclaim honors staleBefore), F3 (PgOutboxStore.fail clears claimedAt), plus re-verify original Phase 3 scope and tests. Previous findings F1-F3 reported; F4/F5 accepted as informational risks. Validate build/lint/tests. Return structured report. Read-only; do not modify files.
+────────────────────────────────────────
+
+────────────────────────────────────────
+Round 2 review. Need to verify corrections for F1, F2, F3. Base f2435d9, candidate HEAD
+ 538a8fe (master tip). Need to inspect the new commits since previous candidate 5a46
+874. Let me check commits in range f2435d9..538a8fe and diff from previous candidate.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ echo "===VERIFY===" + 8 commands  0.2s
+
+────────────────────────────────────────
+Let me check the commit log in the candidate range.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ echo "===ALL COMMITS IN RANGE===" + 3 commands  0.1s
+
+────────────────────────────────────────
+New commits: 51d9579 (fix F1-F3), 7fdb12a (docs executor pitfall), 538a8fe (docs executor pitfall). Let me inspect the fix
+ commit diff.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ git show 51d9579 --stat + 2 commands  0.1s
+
+────────────────────────────────────────
+Now let me inspect the docs commits 7fdb12a and 538a8fe (executor skill pitfalls). Let
+ me check them.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ git diff 51d9579..538a8fe --stat + 4 commands
+
+────────────────────────────────────────
+Now let me verify the fixes address F1, F2, F3:
+
+F1 (processOutbox resilient batch handling): Now processOutbox:
+- Reclaims stranded items before claiming (best-effort, 30s threshold).
+- Wraps handler in try/catch, stores handlerError.
+- On handler error, calls store.fail (wrapped in try/catch) then continue (doesn't throw
+).
+- On complete failure, calls store.fail (wrapped) instead of leaving claimed.
+- Returns claimed.length.
+
+This addresses F1: items no longer stranded when fail/complete throws; batch continues. Good
+. But note: the reclaim uses 30s threshold (Date.now() - 30_000). Items claimed more recently
+ than 30s won't be reclaimed. That's reasonable to avoid reclaiming actively-processing items. But there's a subtle issue: if
+ an item was claimed 10s ago by an active worker, it won't be reclaimed (good). If stranded
+ 5 minutes ago, reclaimed (good). OK.
+
+However, one concern: the reclaim before claim uses `store.reclaim(new Date(Date.now() - 30_000))`. For
+ PgOutboxStore, this reclaims claimed items with claimedAt <= (now - 30s). For InMemory, same logic
+ now (claimedAt tracked). Good.
+
+But there's a potential issue: if reclaim itself throws, caught and ignored. Good (best-effort).
+
+Another concern: The return value still counts claimed items, not delivered. F5 (Information
+al) not required to fix. Fine.
+
+F2 (InMemoryOutboxStore.reclaim honors staleBefore): Now tracks claimedAt on claim, and reclaim checks `!item.cl
+aimedAt || item.claimedAt > staleBefore` → skip. Also OutboxItem now has claimedAt?
+ field. And PgOutboxStore.claim result maps claimedAt. Good. But PgOutboxStore.enqueue
+ doesn't set claimedAt (default undefined/null). Good. PgOutboxStore.fail sets claimedAt: null. Good.
+
+Wait, the InMemory claim sets `item.claimedAt = new Date()`. But OutboxItem.claim
+edAt is now optional field. Good. InMemory reclaim sets `item.claimedAt = undefined
+` on reclaim. Good.
+
+But one subtlety: InMemory claim iterates over Map values and mutates item.status
+/claimedAt. Fine.
+
+F3 (PgOutboxStore.fail clears claimedAt): Now sets claimedAt: null. Good.
+
+Now, let me also check: does the InMemory fail() clear claimedAt? Let me look. The diff
+ for F1 only changed persistence.ts for fail (claimedAt: null). The InMemory fail() (in out
+box.ts) doesn't set claimedAt. Currently InMemory fail():
+```
+item.status = "pending";
+item.attempts += 1;
+item.error = error;
+item.nextAttemptAt = new Date(Date.now() + retryAfterMs);
+```
+It doesn't clear claimedAt. So an InMemory item that fails retains claimedAt. This is
+ inconsistent with Pg (which now clears). This could be a residual finding (Low). The F2 fix added
+ claimedAt tracking to InMemory, and F3 fixed Pg fail to clear, but InMemory fail wasn
+'t updated to clear claimedAt. Should I report this? It's a minor consistency gap. I think yes
+, as a Low finding, since the contract should be consistent. Actually, let me verify by reading
+ the current outbox.ts.
+∴ Thought for 4s
+────────────────────────────────────────
+
+💻 $ sed -n '94,140p' src/app/outbox.ts  0.1s
+
+────────────────────────────────────────
+Let me verify the InMemory fail() method.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ grep -n "claimedAt" src/app/outbox.ts
+
+────────────────────────────────────────
+Confirmed: InMemory fail() doesn't clear claimedAt. Pg fail() does. Inconsistency. I'll report as Low residual finding. Also note: InMemory complete() doesn't clear claimedAt (but sets status delivered). Could also be noted. Let me check
+ InMemory complete.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ sed -n '108,135p' src/app/outbox.ts
+
+────────────────────────────────────────
+Let me look at the InMemory store methods (claim, complete, fail, reclaim) to confirm.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ sed -n '94,136p' src/app/outbox.ts  0.1s
+
+────────────────────────────────────────
+Let me find the InMemory store method definitions.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ grep -n "async claim\|async complete\|async fail\|async reclaim\|async enqueue" src/app/outbox.ts
+
+────────────────────────────────────────
+Let me read the InMemory store methods.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ sed -n '45,82p' src/app/outbox.ts
+
+────────────────────────────────────────
+Confirmed: InMemory fail() and complete() don't clear claimedAt. Pg fail() now clears;
+ Pg complete() doesn't clear claimedAt either (it wasn't changed). Let me check Pg complete
+. Earlier Pg complete sets status delivered but not claimedAt. So both Pg and InMemory complete
+ leave claimedAt set. Minor. I'll report as a Low residual finding: fail() (InMemory) and complete() (both) don't clear claimedAt, inconsistent
+ with F3 fix in Pg fail(). Actually, is this worth a finding? It's cosmetic (claimedAt non-null for non-claimed rows
+). For consistency, yes. Low. I'll include as a Low finding in round 2, or as a minor note
+. Given round 2 is about verifying corrections, I should note this residual inconsistency
+. I'll report it as Low with recommendation to clear claimedAt in fail() and complete() across both implementations. Actually, to
+ keep focused, I'll report it as a single Low finding covering both implementations.
+
+Now let me also verify the Pg side: persistence.ts fail now sets claimedAt: null. complete still doesn't.
+ Let me check.
+∴ Thought for 7s
+────────────────────────────────────────
+
+💻 $ sed -n '95,117p' src/store/persistence.ts
+
+────────────────────────────────────────
+Confirmed: Pg complete() doesn't clear claimedAt. So residual inconsistency: complete() in
+ both implementations leaves claimedAt set. fail() in InMemory doesn't clear. I'll report as Low.
+
+Now let me run validation (build, lint, tests) on the candidate. First build.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ nvm use >/dev/null + 1 command  6.1s
+
+────────────────────────────────────────
+Lint.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ nvm use >/dev/null + 1 command  3.3s
+
+────────────────────────────────────────
+Run the test suite in background.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ nvm use >/dev/null + 1 command  88.7s
+
+────────────────────────────────────────
+Check the test run tail.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ tail -8 /Users/nassermaronie/.hermes/profiles/ouro-reviewer/cache/scratch/testrun2.log  0.1s
+
+────────────────────────────────────────
+58/58 pass. Git status check.
+∴ Thought for 0s
+────────────────────────────────────────
+
+💻 $ git status --short + 1 command  0.2s
+
+────────────────────────────────────────
+Interesting: there's now `.hermes/memories/reviews/M1/` untracked (created by Lead preserving review
+ report?) and `.hermes/skills/reviewer/SKILL.md` modified. Wait, the reviewer skill
+ is mine? The skill file is at `.hermes/skills/reviewer/SKILL.md`. But I haven't modified it. Hmm
+, maybe Lead or the system modified it? Or maybe the review round 1 report preservation? Let me check
+. Actually, the `.hermes/memories/reviews/M1/` is untracked — Lead preserves review reports
+ there. The reviewer skill modification is concerning — I must not modify files. Let me check what changed
+ in reviewer skill.
+∴ Thought for 1s
+────────────────────────────────────────
+
+💻 $ git diff .hermes/skills/reviewer/SKILL.md  0.1s
+
+────────────────────────────────────────
+The reviewer SKILL.md was modified (appended with lessons from review). This is likely the system
+/Lead updating the skill with pitfalls discovered. It's not me modifying it. But git shows it as
+ modified in working tree. I should not touch it. The untracked `.hermes/memories/reviews/M1/` is Lead
+'s review report preservation. These are not my changes. I'll leave them.
+
+Wait, but the user (reviewer profile) — the skill file is at `.hermes/skills/reviewer
+/SKILL.md` which is project-local. The modification might have been done by Lead or by the harness
+. Regardless, I must not modify files. I won't touch these. Good.
+
+Now, let me check the reviews directory to see if round 1 report was preserved (Lead
+'s job). Not my concern. Let me just note git status.
+
+Now, let me verify the F1 fix thoroughly. Let me re-read the corrected processOutbox and check for
+ any new issues.
+
+The fix:
+1. Reclaim before claim (best-effort, 30s threshold).
+2. Handler wrapped in try/catch → handlerError.
+3. On handler error → store.fail (wrapped) → continue.
+4. On complete → try; on failure → store.fail (wrapped).
+5. Returns claimed.length.
+
+This addresses F1 (stranded items on fail/complete throwing; batch continues). Good.
+
+New potential concerns introduced by the fix:
+- The reclaim before claim uses a 30s threshold. If an item was claimed 5s ago by an active worker
+ in another process, it won't be reclaimed (good). But if processOutbox is called rapidly,
+ the reclaim each time is a DB write. Minor performance. Low/Informational. Acceptable.
+- The reclaim could reclaim items that are legitimately being processed by another worker if that
+ worker claimed them >30s ago but is still working (slow handler). This is a trade-off;
+30s is a reasonable staleness cutoff. The plan says "Add the smallest claimed timestamp and reclaim
+ behavior needed for interrupted work". 30s is a heuristic. Could be noted as a tuning
+ concern. Low. I'll mention as a Low/Informational note.
+- On handler error, store.fail is called. If fail throws, item stays claimed (reclaim rec
+overs). Good.
+- On complete failure, store.fail is called. If fail throws, item stays claimed. Good.
+- The item's handlerError path: attempts incremented by fail. Good.
+- Return value still counts claimed (not delivered). F5 informational remains; not required
+.
+
+Now F2 fix: InMemoryOutboxStore now tracks claimedAt and honors staleBefore. Good. But fail
+()/complete() don't clear claimedAt (residual, Low).
+
+F3 fix: PgOutboxStore.fail clears claimedAt. Good. But complete() doesn't clear claimedAt (
+residual, Low). Also InMemory fail() doesn't clear (residual).
+
+Now, one more consideration: The fix added `claimedAt?: Date` to OutboxItem interface. PgOutboxStore.claim
+ maps claimedAt. PgOutboxStore.enqueue doesn't set it (defaults undefined). Good. But PgOutboxStore.re
+claim doesn't return claimedAt in its update (it doesn't need to; returns count). Good.
+
+Now, let me also check: does the PgOutboxStore.claim's returned items include claimedAt now? Yes (
+row.claimedAt ?? undefined). Good. So tests can inspect. Fine.
+
+Now, are there any new tests for the corrections? The diff shows only src/ and PROGRESS.md changed
+ in 51d9579; no new test files. The existing tests still pass (58). But there's no new test
+ specifically for F1's resilient batch handling or F2's threshold honoring. The round
+1 tests (phase3-outbox-reclaim "does not touch non-stale") covers Pg staleness. In
+Memory staleness isn't directly tested. But that's a test-coverage note, not a defect. I'll mention
+ as a Low observation: corrections lack dedicated regression tests (especially F1
+ batch resilience and InMemory staleness). Actually, the task says "re-verify original
+ Phase 3 scope and tests". Tests pass. I'll note that no new tests were added for the corrections, which
+ is a test-coverage gap (Informational). Hmm, but the reviewer should not demand tests beyond scope. I
+'ll mention briefly.
+
+Now let me also verify the migration count still 3 and tests pass. Done (58/58).
+
+Now let me check git diff full range to ensure nothing else changed unexpectedly.
+∴ Thought for 7s
+────────────────────────────────────────
+
+💻 $ git diff --stat f2435d9..538a8fe  0.1s
+
+────────────────────────────────────────
+Now I have everything. Let me compose round 2 report.
+
+Key points:
+- F1 (Medium): FIXED. processOutbox now wraps handler/complete/fail in try/catch, continues batch, schedules retry on
+ completion failure, best-effort reclaim before claiming. Verified by code inspection + tests
+ pass.
+- F2 (Low): FIXED. InMemoryOutboxStore now tracks claimedAt and honors staleBefore. Verified.
+- F3 (Low): FIXED. PgOutboxStore.fail clears claimedAt. Verified.
+- Residual: InMemory fail() and complete() (both implementations) don't clear claimedAt.
+ Low. New finding F6 (or carry as F3-residual). I'll report as a new Low finding: "claimed
+At not cleared on fail (InMemory) and complete (both implementations)".
+- F4/F5 accepted as informational risks (per assignment). Still present; unchanged.
+- New consideration: 30s reclaim threshold heuristic; no dedicated regression tests for corrections.
+- Validation: build/lint/tests all pass (58/58).
+
+Overall assessment: Should I now say "Aligned" or "Aligned with Minor Findings"? The
+ Medium F1 is fixed. Remaining: Low (claimedAt clearing inconsistency) + Informational (F4,
+ F5, 30s threshold, test coverage). So "Aligned with Minor Findings" is appropriate (limited
+ Low issues not materially affecting requirements). Or even "Aligned" if I consider the residual Low
+ as truly minor. I'll go with "Aligned with Minor Findings" to be accurate, noting the single
+ Low residual. Actually, the residual Low is about claimedAt not cleared on complete/fail (
+InMemory fail, both complete). It's cosmetic and doesn't affect functionality (re
+claim filters by status). I think "Aligned with Minor Findings" is right.
+
+Let me write the report.
+∴ Thought for 3s
+────────────────────────────────────────
+
+────────────────────────────────────────
+☤ Hermes
+Independent Review Report — Round 2 — M1 Phase 3: Durable Audit and Outbox Proof
+
+25.1 Review Summary
+
+Re-reviewed the exact frozen candidate range f2435d9..538a8fe on branch master (candidate HEAD is master tip). Verified corrections for round-1 findings F1 (Medium), F2 (Low), F3 (Low), re-verified original Phase 3 scope and all tests, and ran build/lint/test. All three reported findings are addressed in code; one new Low residual inconsistency and informational observations remain. Validation: 58/58 tests pass, lint and build clean.
+
+25.2 Review Scope
+
+- Milestone: M1 Ouro Foundation
+- Phase: Phase 3 Durable Audit and Outbox Proof
+- Planner TODOs: 3.1, 3.2 (subitems 3.1.1, 3.2.1–3.2.5)
+- Base: f2435d9 — verified
+- Candidate HEAD: 538a8fe — verified, master tip
+- Range: 11 commits total (8 original + 3 new: 51d9579 fix, 7fdb12a docs, 538a8fe docs)
+- Review round: 2
+- Previous findings: F1 (Medium), F2 (Low), F3 (Low) reported; F4/F5 accepted as informational risks
+
+25.3 Changes Reviewed (new since round 1)
+
+- src/app/outbox.ts (+40/-3): processOutbox rewritten for resilient batch handling; InMemoryOutboxStore tracks claimedAt and honors staleBefore; OutboxItem gains optional claimedAt.
+- src/store/persistence.ts (+2/-0): PgOutboxStore.claim maps claimedAt; PgOutboxStore.fail clears claimedAt.
+- .hermes/memories/PROGRESS.md: adds "Phase 3 Review Corrections (Round 1)" with RC-1/RC-2/RC-3.
+- .hermes/skills/executor/SKILL.md: pitfall clarifications (docs only).
+
+25.4 Verification of Round-1 Findings
+
+F1 (Medium) — processOutbox stranded items on store failure: FIXED
+- Location: src/app/outbox.ts, processOutbox
+- Evidence: handler wrapped in try/catch (handlerError captured); on handler error, store.fail called in its own try/catch then continue (no throw, batch proceeds); on complete failure, store.fail called in try/catch instead of leaving item claimed; best-effort reclaim with 30s threshold invoked before claiming. No unhandled store exception escapes the per-item loop.
+- Tests: 58/58 pass (no regression in phase3-outbox-retry, phase3-outbox-reclaim, worker overlap).
+- Verdict: Fixed. Residual note: no dedicated test for the "complete() throws → fail() scheduled" path or the batch-continues-on-fail-throw path; coverage relies on existing tests.
+
+F2 (Low) — InMemoryOutboxStore.reclaim ignores staleBefore: FIXED
+- Location: src/app/outbox.ts, InMemoryOutboxStore (claim, reclaim); OutboxItem.claimedAt
+- Evidence: claim sets item.claimedAt = new Date(); reclaim skips items where !claimedAt || claimedAt > staleBefore; clears claimedAt on reclaim. OutboxItem interface now exposes optional claimedAt. PgOutboxStore.claim maps claimedAt from row.
+- Verdict: Fixed. In-memory now honors the staleness contract.
+
+F3 (Low) — PgOutboxStore.fail does not clear claimedAt: FIXED
+- Location: src/store/persistence.ts, PgOutboxStore.fail
+- Evidence: fail() now sets claimedAt: null alongside status pending.
+- Verdict: Fixed.
+
+25.5 New Findings
+
+F6 — claimedAt not cleared on fail (InMemory) and complete (both implementations)
+- Category: Data integrity (cosmetic consistency)
+- Severity: Low
+- Confidence: High
+- Location: src/app/outbox.ts InMemoryOutboxStore.fail (lines 64–70) and complete (lines 58–62); src/store/persistence.ts PgOutboxStore.complete (lines 95–102)
+- Evidence: Round-2 fix cleared claimedAt in PgOutboxStore.fail and in InMemory reclaim, but InMemory fail() still does not clear claimedAt, and neither implementation's complete() clears claimedAt. A delivered/failed-retry row can retain a non-null claimedAt.
+- Expected: claimedAt should be null/undefined for any non-claimed row (consistency with F3 fix).
+- Actual: claimedAt persists on delivered and (InMemory) failed items.
+- Impact: Cosmetic; reclaim filters by status='claimed', so no functional effect. But tests/queries inspecting claimedAt for non-claimed rows see stale values, and the contract established by F3 is only half-applied.
+- Recommended action: Clear claimedAt in InMemory fail() and complete(), and in PgOutboxStore.complete() (claimedAt: null).
+
+F7 — 30-second reclaim threshold is a fixed heuristic
+- Category: Operational risk
+- Severity: Informational
+- Confidence: High
+- Location: src/app/outbox.ts, processOutbox reclaim call
+- Evidence: store.reclaim(new Date(Date.now() - 30_000)) uses a hardcoded 30s staleness cutoff.
+- Impact: Items claimed by a legitimately slow handler (>30s) could be reclaimed mid-processing by a concurrent processOutbox call, causing duplicate delivery. Conversely, a recently stranded item (<30s) is not recovered immediately.
+- Recommended action: Make the threshold configurable or document the assumption; consider per-item lease expiry (M3 scope) rather than a global cutoff.
+
+F8 — No dedicated regression tests for correction paths
+- Category: Test deficiency
+- Severity: Informational
+- Confidence: High
+- Evidence: No new test files added in round 2; F1's batch-continuation and complete-throws paths, and F2's InMemory staleness honoring, are not directly exercised. Existing 58 tests still pass.
+- Recommended action: Add unit tests for (a) processOutbox continuing past a throwing handler and a throwing complete, and (b) InMemory reclaim honoring staleBefore. Optional but improves confidence.
+
+F4 and F5 from round 1 remain accepted informational risks (worker stop not awaiting in-flight; unplanned executor skill doc edit). No change.
+
+25.6 Progress Tracker Assessment
+
+- PROGRESS.md now records "Phase 3 Review Corrections (Round 1)" with RC-1/RC-2/RC-3, commits implied by range. Consistent with code changes.
+- Phase 3 remains marked complete; Phase 4 pending. Appropriate.
+- No tracker discrepancies identified.
+
+25.7 Validation Results
+
+- npm run build: passed.
+- npm run lint: passed (tsc --noEmit + dashboard lint).
+- npm test: 58/58 passed, 0 failed, 0 skipped (83.1s), including phase3-atomic, phase3-outbox-claim, phase3-outbox-retry, phase3-outbox-reclaim, worker overlap, and all Phase 1/2 regressions.
+- Repository state before validation: clean (master at 538a8fe).
+- Repository state after validation: clean except Lead-owned WORKFLOW.md (review round transition) and untracked .hermes/memories/reviews/M1/ (Lead's preserved reports); .hermes/skills/reviewer/SKILL.md shows modifications not made by me. No source/test/config files changed by me; no untracked source files.
+
+25.8 Documentation Assessment
+
+- No documentation regressions. PROGRESS.md update is accurate. Executor skill pitfalls remain accurate and expanded.
+
+25.9 Remaining Risks and Questions
+
+- F6 (Low): claimedAt clearing inconsistency; trivial fix.
+- F7 (Informational): 30s reclaim threshold heuristic; consider configurability before M3.
+- F8 (Informational): missing dedicated regression tests for correction paths.
+- F4, F5 (Informational): accepted risks, unchanged.
+
+25.10 Overall Assessment
+
+Aligned with Minor Findings. All three round-1 findings (F1 Medium, F2 Low, F3 Low) are fixed and verified; documented Phase 3 exit criteria (M1 exits 10, 11) remain evidenced by 58/58 passing real-PostgreSQL tests; build and lint are clean. One new Low cosmetic inconsistency (F6) and informational observations (F7, F8) remain. No Critical or High findings; no requirement violated in the primary or failure paths after corrections. Phase 3 is substantially aligned; F6 can be closed in a trivial follow-up or accepted as cosmetic.
+
+25.11 Review Completion Status
+
+- Complete review scope inspected: Yes (11 commits, 16 files, full diff re-verified).
+- Relevant documentation consulted: Yes.
+- Plan/progress traceability established: Yes.
+- Full Git diff inspected: Yes.
+- Engineering quality assessed: Yes.
+- Safe validation performed: Yes (build, lint, 58 tests).
+- Review limitations: Correction paths lack dedicated tests (F8); external-Postgres failure paths not re-run this round (covered by Phase 1/2 evidence). No production deployment. Candidate head is master tip; no unreviewed material changes beyond Lead-owned workflow/skill files.
+────────────────────────────────────────
+
+─ 3m21s · ran 18 commands · 6:09 PM
+─────────────────────────────────────────────────────────────────────────── Initialize as independent Ouro Reviewer #4 ─
+ouro-reviewer ❯ Find and fix a failing test
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☤ beam-free · ~130K/1M · [█░░░░░░░░░] ~12% · ◎ 94.8% · ◷ 6.8s · ↑ 67 t/s · 44m · ⏲ 3m 21s · ✓ 0s

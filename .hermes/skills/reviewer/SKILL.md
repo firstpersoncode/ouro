@@ -983,6 +983,10 @@ For every material affected concern, determine:
 
 Report confirmed violations and meaningful unresolved ambiguity.
 
+### 11.12 Implementation Parity Across Dual Implementations
+
+When a concern has two implementations (e.g., a PostgreSQL store and an in-memory test double), verify not only that both implement the same interface methods but that both honor the same semantics: parameters (thresholds, cutoffs, limits), ordering, null handling, error behavior, and return values. Method presence is compiler-enforced; method semantics are not. An in-memory double that silently ignores a parameter compiles cleanly and passes tests while production behaves differently. Report the divergence as a Low/Medium finding even when production behavior is correct, because tests against the double provide false confidence.
+
 ---
 
 ## 12. Review Reuse and Dependency Decisions
@@ -1172,6 +1176,7 @@ Inspect:
 7. Retry behavior.
 8. Recovery behavior.
 9. Error information leakage.
+10. For outbox/worker implementations: whether a failure in `store.complete()` or `store.fail()` can strand an item in a claimed state, and whether a reclaim or recovery path exists and is actually invoked by the worker.
 
 ### 13.3 Asynchronous Behavior and Concurrency
 
@@ -1785,6 +1790,8 @@ Before executing validation:
 5. Understand the working tree state.
 6. Inspect relevant command behavior and expected side effects.
 
+Long-running validation (full test suites, integration tests) may exceed the foreground terminal budget of roughly 60 seconds in this environment regardless of the requested timeout. Run such commands in the background and poll for completion rather than relying on a single foreground call.
+
 ### 23.3 Safe Validation Restrictions
 
 Do not execute validation that requires:
@@ -2285,6 +2292,8 @@ When Lead assigns a new review round:
 Do not close a finding merely because the code changed.
 
 Do not close a finding if the correction only hides the symptom while leaving the root cause.
+
+When a finding concerns a contract shared by multiple implementations (for example, a store interface with both a PostgreSQL and an in-memory implementation), verify the correction is applied in every implementation, not only the one named in the finding. A fix applied to one implementation leaves the other silently divergent; re-check null handling, thresholds, ordering, error behavior, and return values across all of them. Also re-check that no related method (e.g., fail vs. complete) was left half-updated.
 
 ### 28.6 Approval Requirements
 
