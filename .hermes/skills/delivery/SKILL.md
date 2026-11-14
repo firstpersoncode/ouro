@@ -1128,6 +1128,8 @@ If the branch is not pushed:
 4. Never rewrite shared history.
 5. Verify the remote branch contains the intended commits.
 
+If the approved candidate commit is not the current HEAD (for example, because later unreviewed commits exist), create the source branch ref at the approved commit without checking it out, using `git branch <name> <commit>`, so the working tree and `master` are not moved and unstaged changes are not carried into the branch. Then push that ref and verify it contains exactly the intended commits (`git log origin/master..<branch>`). Never use `git checkout -b` when the working tree contains uncommitted changes that must stay behind.
+
 If pushing is unavailable or prohibited, report the actual limitation.
 
 ### 13.4 Pull Request Creation
