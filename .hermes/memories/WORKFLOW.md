@@ -268,12 +268,39 @@ A Herdr restart may clear live agent aliases. Recheck `herdr agent list` and rel
 
 ---
 
-## 11. Current Blockers and Decisions
+## 11. Blocker Register
 
-- Reconcile the current Git and PR state before starting Phase 3.
-- Determine whether the ORM/Express refactor is integrated and whether it changes Phase 3 assumptions.
-- Verify the canonical roadmap path: `docs/6.RoadMap.md` versus the existing plan references to `docs/6.RoadMap.md`.
-- Verify the development and external PostgreSQL dependencies described in the active plan.
-- Preserve all documented owner approval gates.
+Record every blocker that prevents safe progress. Do not leave blockers only in narrative notes or chat.
 
-No other implementation work is authorized by this workflow record until the reconciliation above is complete.
+Use one entry per blocker with these fields:
+
+- **ID:** stable blocker identifier, for example `M1-P4-B001`.
+- **State:** `OPEN`, `WAITING_OWNER`, `WAITING_DEPENDENCY`, `RESOLVED`, or `ACCEPTED_RISK`.
+- **Scope:** affected milestone, phase, planner TODO item, or artifact.
+- **Owner:** agent or human responsible for resolution.
+- **Required input or decision:** exact missing information, credential, host, approval, or decision.
+- **Impact:** what cannot proceed while the blocker is open.
+- **Unblock action:** the concrete action that closes the blocker.
+- **Evidence:** where the blocker and its resolution are recorded.
+
+### Current blockers
+
+- **ID:** `M1-P4-B001`
+  - **State:** `WAITING_OWNER`
+  - **Scope:** M1 Phase 4, TODO 4.2 and 4.3
+  - **Owner:** repository owner/operator
+  - **Required input or decision:** provisioned development host address or alias, protected SSH credential reference, existing deployment path, existing configuration path, and external PostgreSQL test target details
+  - **Impact:** Phase 4 implementation and validation cannot proceed; M1 cannot close
+  - **Unblock action:** provide the listed deployment inputs and confirm development deployment authorization
+  - **Evidence:** `.hermes/memories/PLANS.md` Phase 4 dependencies; this register
+
+- **ID:** `M1-P4-B002`
+  - **State:** `WAITING_OWNER`
+  - **Scope:** M1 Phase 4, TODO 4.3
+  - **Owner:** repository owner
+  - **Required input or decision:** production deployment approval gate authorization if production deployment evidence is required
+  - **Impact:** production deployment acceptance cannot be claimed without the documented owner approval
+  - **Unblock action:** record explicit owner approval before any production deployment
+  - **Evidence:** docs/4.SystemDesign.md owner approval gates; docs/6.RoadMap.md M1 exit criteria
+
+No other implementation work is authorized by this workflow record while `M1-P4-B001` remains open.
