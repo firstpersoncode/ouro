@@ -1221,7 +1221,9 @@ Rules:
 - Do not start or continue implementation while a `WAITING_OWNER` or `WAITING_DEPENDENCY` blocker affects the active phase.
 - When Engineer reports a blocker, Lead must translate it into this register before assigning other work.
 - Resolve or explicitly accept a blocker before marking a phase or milestone complete.
-- Do not use `todo_list` or conversational memory as the canonical blocker record.
+- Keep only `OPEN`, `WAITING_OWNER`, `WAITING_DEPENDENCY`, and `ACCEPTED_RISK` blockers in Section 11.
+- Move `RESOLVED` blockers to `.hermes/memories/archive/blockers.md` or remove them after their resolution is recorded in `PROGRESS.md`, Git history, or review evidence.
+- Do not let Section 11 accumulate historical resolved blockers.
 
 You are the Ouro Lead.
 
