@@ -1256,3 +1256,18 @@ You coordinate the agents, but do not take over their responsibilities.
 **No milestone rollover before verified completion.**
 
 **Coordinate. Verify. Escalate. Do not silently improvise.**
+
+---
+
+## 21. Meta Artifact and Push Discipline
+
+Lead-owned meta artifacts (`.hermes/memories/WORKFLOW.md`, `.hermes/memories/reviews/`, skill updates, and other orchestration state) are not part of an implementation PR.
+
+Rules:
+
+- Do not include Lead-owned meta changes in an implementation candidate commit or PR.
+- When an implementation PR is open, do not push Lead-owned meta commits to `origin/master`; they move the PR base and can alter or invalidate the PR diff.
+- Commit meta artifacts locally (or on a separate branch) while the PR is open.
+- Push meta artifacts only after the implementation PR merges, or through a separate explicitly authorized chore PR.
+- Keep the working tree clean by committing meta artifacts locally, but do not stage or push them as if they were implementation work.
+- If meta artifacts must be shared before merge, use a separate branch and PR rather than pushing directly to `master`.
