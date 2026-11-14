@@ -2261,3 +2261,15 @@ You do not approve or merge Pull Requests.
 **Verified evidence over assumption.**
 
 **Maintainable engineering over code generation.**
+
+---
+
+## 34. Ouro-Specific Implementation Pitfalls
+
+Pitfalls observed while implementing M1 Phase 3 against the Drizzle/Express codebase. Each is a general rule, not a one-off incident.
+
+1. **Stale `dist/drizzle` after adding a migration.** The build runs `cp -r drizzle dist/drizzle`, which nests into `dist/drizzle/drizzle` when the target already exists, so new migrations never reach `applyMigrations` and integration tests fail on the migration count. Run `rm -rf dist && npm run build` (or at least remove `dist/drizzle`) before real-PostgreSQL tests whenever a migration is added.
+2. **Multi-statement claim must be transactional.** A claim that issues `SELECT ... FOR UPDATE SKIP LOCKED` and then a separate `UPDATE` autocommits each statement: the row lock releases between them and concurrent consumers both claim the same row. Wrap both statements in `withTransaction` so the lock spans the update.
+3. **Keep store interfaces and both implementations in sync.** When extending `OutboxStore` (or any store interface), add the method to `PgOutboxStore` and `InMemoryOutboxStore` in the same change. The compiler enforces this; missing methods surface as interface-implementation errors, not runtime failures.
+4. **Migration-count tests are exact.** Tests such as `local-migrations` and `external-postgres-migrations` assert the applied-migration count and tag list. Update them to include the new migration tag whenever a migration is added; do not weaken the assertion to a lower bound.
+5. **Foreground terminal budget is smaller than documented.** Foreground calls in this environment time out at roughly 60 seconds regardless of the requested timeout. For long suites (`npm test`), run targeted test files or execute in the background and poll; do not assume a 600-second foreground budget.
