@@ -17,7 +17,7 @@ The canonical shared artifacts are:
 
 ## 1. Current Workflow State
 
-**State:** `AWAITING_MERGE`
+**State:** `BLOCKED`
 
 **Next Actor:** `lead`
 
@@ -27,23 +27,23 @@ The canonical shared artifacts are:
 
 **Active Plan:** `.hermes/memories/PLANS.md`
 
-**Expected Next Phase:** `Phase 3, Durable Audit and Outbox Proof`
+**Expected Next Phase:** `Phase 4, CI/CD and Milestone Acceptance`
 
 **Phase Status Confidence:** `VERIFIED`
 
-**Engineer Status:** `PHASE_COMPLETE_AWAITING_REVIEW`
+**Engineer Status:** `WAITING_FOR_OWNER_DEPENDENCY`
 
-**Reviewer Status:** `ASSIGNED_REVIEW`
+**Reviewer Status:** `WAITING_FOR_REVIEW_ASSIGNMENT`
 
-**Review Round:** `2`
+**Review Round:** `0`
 
-**Candidate Base Commit:** `f2435d9`
+**Candidate Base Commit:** `73611c7`
 
-**Candidate Head Commit:** `538a8fe`
+**Candidate Head Commit:** `NOT_SET`
 
-**Review Approval:** `GRANTED (round 2, commit 538a8fe)`
+**Review Approval:** `NOT_GRANTED`
 
-**Pull Request Status:** `OPEN (#12)`
+**Pull Request Status:** `MERGED (#12)`
 
 **Target Branch:** `master`
 
