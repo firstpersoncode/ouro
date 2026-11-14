@@ -18,7 +18,7 @@ import {
   type Environment,
   type OuroConfig,
 } from "./config.js";
-import { validateExternalDatabase } from "./database.js";
+import { validateExternalDatabase } from "../store/database.js";
 import { runPreflight } from "./preflight.js";
 import { Prompter } from "./prompts.js";
 import { provisionOuro } from "./provision.js";
@@ -225,12 +225,12 @@ export async function runSetup(options: SetupOptions): Promise<void> {
       if (!secrets.databasePassword) {
         const databaseSecretPath = path.join(configDir(config), "secrets", SECRET_FILES.database);
         if (existsSync(databaseSecretPath)) {
-          secrets.databasePassword = (await readSecretEnv(databaseSecretPath)).PGPASSWORD;
+          secrets.databasePassword = (await readSecretEnv(databaseSecretPath)).POSTGRES_PASSWORD;
         }
       }
       if (!secrets.databasePassword) {
         throw new Error(
-          "External database credentials are required: set OURO_DB_PASSWORD or pre-create config/secrets/database.env with PGPASSWORD.",
+          "External database credentials are required: set OURO_DB_PASSWORD or pre-create config/secrets/database.env with POSTGRES_PASSWORD.",
         );
       }
       const result = await validateExternalDatabase(config.database, secrets.databasePassword);

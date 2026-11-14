@@ -6,8 +6,8 @@ import {
   validateIntegrations,
   validateNotionConnection,
   validateSlackConnection,
-} from "../src/integrations.js";
-import { localFallbackConfig } from "../src/config.js";
+} from "../src/cli/integrations.js";
+import { localFallbackConfig } from "../src/cli/config.js";
 
 function slackResponse(body: unknown, scopes: string): Response {
   return new Response(JSON.stringify(body), {

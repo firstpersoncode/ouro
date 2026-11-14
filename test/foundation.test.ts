@@ -53,7 +53,7 @@ test("outbox items are delivered and failures are retried", async () => {
   const store = new InMemoryOutboxStore();
   const item = await store.enqueue({ topic: "message.created", payload: { id: "m-1" } });
   let attempts = 0;
-  const delivered = await processOutbox(store, async (claimed) => {
+  const delivered = await processOutbox(store, async (_claimed) => {
     attempts += 1;
     if (attempts === 1) throw new Error("temporary failure");
   });

@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import YAML from "yaml";
-import { validateConfig } from "../src/config.js";
-import { isPortFree } from "../src/preflight.js";
+import { validateConfig } from "../src/cli/config.js";
+import { isPortFree } from "../src/cli/preflight.js";
 
 for (const name of ["local.example.yaml", "production.example.yaml"]) {
   test(`${name} satisfies the configuration schema`, async () => {

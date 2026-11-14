@@ -1,4 +1,4 @@
-import { applyMigrations, connectDatabase } from "./migrations.js";
+import { applyMigrations, connectDatabase } from "../store/migrations.js";
 
 export interface ReconcileOptions {
   databaseUrl: string;

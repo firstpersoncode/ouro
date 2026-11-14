@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { AddressInfo } from "node:net";
 import { createAuthenticator } from "../src/app/auth.js";
-import { createMemorySessionStore } from "../src/app/sessions.js";
+import { createMemorySessionStore } from "../src/store/sessions.js";
 import { startApi } from "../src/app/api.js";
 
 async function closeServer(server: import("node:http").Server): Promise<void> {

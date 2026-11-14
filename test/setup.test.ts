@@ -5,8 +5,8 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import YAML from "yaml";
-import { localFallbackConfig } from "../src/config.js";
-import { runSetup } from "../src/setup.js";
+import { localFallbackConfig } from "../src/cli/config.js";
+import { runSetup } from "../src/cli/setup.js";
 
 test("enabled non-interactive integration requires existing secret material before machine changes", async () => {
   const sandbox = await mkdtemp(path.join(tmpdir(), "ouro-setup-test-"));

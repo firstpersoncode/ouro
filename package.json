@@ -4,36 +4,43 @@
   "description": "Ouro setup and lifecycle CLI. Initial setup is separate from routine deployment (docs/5.Setup.md).",
   "type": "module",
   "bin": {
-    "ouro": "dist/src/cli.js"
+    "ouro": "dist/src/cli/cli.js"
   },
   "files": [
     "dist/src",
+    "dist/drizzle",
     "infrastructure"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && npm run build --prefix dashboard",
+    "build": "tsc -p tsconfig.json && cp -r drizzle dist/drizzle && npm run build --prefix src/dashboard",
     "test": "npm run build && (trap 'docker container prune -f >/dev/null 2>&1; docker network prune -f >/dev/null 2>&1' EXIT; docker container prune -f >/dev/null 2>&1; docker network prune -f >/dev/null 2>&1; env -u OURO_CONFIG_DIR -u OURO_DATA_DIR -u COMPOSE_PROJECT_NAME -u DATABASE_URL -u DASHBOARD_DOMAIN node --test --test-concurrency=1 'dist/test/**/*.test.js')",
     "prepack": "npm run build",
-    "lint": "tsc --noEmit -p tsconfig.json && npm run lint --prefix dashboard",
-    "dev:dashboard": "npm run dev --prefix dashboard",
+    "lint": "tsc --noEmit -p tsconfig.json && npm run lint --prefix src/dashboard",
+    "dev:dashboard": "npm run dev --prefix src/dashboard",
     "app": "node dist/src/app/api.js",
     "worker": "node dist/src/app/worker.js",
     "migrate": "node dist/src/app/migrate.js",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "reconcile": "node dist/src/app/reconcile.js"
   },
   "dependencies": {
+    "@types/express": "^5.0.6",
+    "drizzle-orm": "^0.45.4",
+    "express": "^5.3.0",
     "pg": "^8.13.1",
     "yaml": "^2.7.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
+    "drizzle-kit": "^0.31.11",
     "typescript": "^5.7.0"
   },
   "workspaces": [
-    "dashboard"
+    "src/dashboard"
   ]
 }

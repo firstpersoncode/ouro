@@ -6,9 +6,9 @@ import {
   localFallbackConfig,
   parseEnvironment,
   validateConfig,
-} from "../src/config.js";
-import { generateInternalSecret } from "../src/secrets.js";
-import { writeSecretFile } from "../src/secrets.js";
+} from "../src/cli/config.js";
+import { generateInternalSecret } from "../src/cli/secrets.js";
+import { writeSecretFile } from "../src/cli/secrets.js";
 import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";

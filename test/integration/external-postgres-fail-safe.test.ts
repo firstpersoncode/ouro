@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateConfig } from "../../src/config.js";
-import type { OuroConfig } from "../../src/config.js";
-import { validateExternalDatabase } from "../../src/database.js";
+import { validateConfig } from "../../src/cli/config.js";
+import type { OuroConfig } from "../../src/cli/config.js";
+import { validateExternalDatabase } from "../../src/store/database.js";
 import { runSetupMigrations } from "../../src/app/provisioning.js";
 import { startLocalPostgres } from "../support/local-postgres.js";
 

@@ -21,10 +21,22 @@ import {
   type OuroConfig,
 } from "./config.js";
 import { generateInternalSecret, writeSecretFile, readSecretEnv } from "./secrets.js";
-import { runSetupMigrations } from "./app/provisioning.js";
+import { runSetupMigrations } from "../app/provisioning.js";
 
 const exec = promisify(execFile);
-const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+function resolvePackageRoot(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  for (const candidate of [
+    path.resolve(here, "..", ".."),
+    path.resolve(here, "..", "..", ".."),
+  ]) {
+    if (existsSync(path.join(candidate, "infrastructure", "compose", "docker-compose.yaml"))) {
+      return candidate;
+    }
+  }
+  return path.resolve(here, "..", "..", "..");
+}
+const packageRoot = resolvePackageRoot();
 
 export function infrastructurePath(...parts: string[]): string {
   return path.join(packageRoot, "infrastructure", ...parts);
@@ -78,15 +90,6 @@ async function ensureDirectories(config: OuroConfig): Promise<void> {
   await chmod(configDir(config), 0o700);
 }
 
-async function databaseUrlFor(config: OuroConfig): Promise<string> {
-  const secretPath = path.join(configDir(config), "secrets", SECRET_FILES.database);
-  const secret = await readSecretEnv(secretPath);
-  if (config.database.mode === "local") {
-    return `postgres://${encodeURIComponent(config.database.user)}:${encodeURIComponent(secret.POSTGRES_PASSWORD)}@postgres:5432/${encodeURIComponent(config.database.name)}?sslmode=disable`;
-  }
-  return `postgres://${encodeURIComponent(config.database.user)}:${encodeURIComponent(secret.PGPASSWORD)}@${config.database.host}:${config.database.port}/${encodeURIComponent(config.database.name)}?sslmode=${config.database.tls ? "require" : "disable"}`;
-}
-
 async function writeConfigFiles(config: OuroConfig): Promise<void> {
   const filePath = configFilePath(config);
   if (!existsSync(filePath)) {
@@ -112,7 +115,6 @@ async function writeConfigFiles(config: OuroConfig): Promise<void> {
     `OURO_CONFIG_DIR=${configDir(config)}`,
     `OURO_DATA_DIR=${dataDir(config)}`,
     `POSTGRES_IMAGE=${config.database.mode === "local" ? config.database.image : "postgres:16-alpine"}`,
-    `DATABASE_URL=${await databaseUrlFor(config)}`,
     `DASHBOARD_DOMAIN=${config.dashboard.domain ?? ""}`,
     `DASHBOARD_PORT=${config.dashboard.port}`,
   ].join("\n");
@@ -136,18 +138,27 @@ async function configureDatabaseSecrets(
   }
   const values: Record<string, string> =
     config.database.mode === "local"
-      ? {
-          POSTGRES_DB: config.database.name,
-          POSTGRES_USER: config.database.user,
-          POSTGRES_PASSWORD: generateInternalSecret(),
-        }
-      : {
-          PGHOST: config.database.host,
-          PGPORT: String(config.database.port),
-          PGDATABASE: config.database.name,
-          PGUSER: config.database.user,
-          PGPASSWORD: databasePassword ?? "",
-        };
+      ? (() => {
+          const password = generateInternalSecret();
+          return {
+            POSTGRES_DB: config.database.name,
+            POSTGRES_USER: config.database.user,
+            POSTGRES_PASSWORD: password,
+            DATABASE_URL: `postgres://${encodeURIComponent(config.database.user)}:${encodeURIComponent(password)}@postgres:5432/${encodeURIComponent(config.database.name)}?sslmode=disable`,
+          };
+        })()
+      : (() => {
+          const password = databasePassword ?? "";
+          const sslmode = config.database.tls ? "require" : "disable";
+          return {
+            POSTGRES_HOST: config.database.host,
+            POSTGRES_PORT: String(config.database.port),
+            POSTGRES_DB: config.database.name,
+            POSTGRES_USER: config.database.user,
+            POSTGRES_PASSWORD: password,
+            DATABASE_URL: `postgres://${encodeURIComponent(config.database.user)}:${encodeURIComponent(password)}@${config.database.host}:${config.database.port}/${encodeURIComponent(config.database.name)}?sslmode=${sslmode}`,
+          };
+        })();
   const result = await writeSecretFile(
     path.join(configDir(config), "secrets"),
     SECRET_FILES.database,

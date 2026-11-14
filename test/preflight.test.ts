@@ -6,7 +6,7 @@ import {
   detectOsVersion,
   isMacosKernelSupported,
   isVersionAtLeast,
-} from "../src/preflight.js";
+} from "../src/cli/preflight.js";
 
 test("version comparison accepts supported Docker and Compose versions", () => {
   assert.equal(isVersionAtLeast("27.4.0", MIN_DOCKER_VERSION), true);

@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { BACKEND_URL, CSRF_TOKEN, DASHBOARD_ORIGIN, BACKEND_TOKEN } from "../../../lib/env";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? process.env.OURO_API_URL ?? "http://127.0.0.1:3000";
-const CSRF_TOKEN = process.env.CSRF_TOKEN ?? process.env.OURO_CSRF_TOKEN ?? "";
-const DASHBOARD_ORIGIN =
-  process.env.DASHBOARD_ORIGIN ?? process.env.NEXT_PUBLIC_DASHBOARD_ORIGIN ?? "http://localhost:3001";
-const BACKEND_TOKEN = process.env.BACKEND_TOKEN ?? process.env.OURO_BACKEND_TOKEN ?? "";
 const SESSION_COOKIE = "ouro_session";
 
 const PUBLIC_AUTH_PATHS = new Set([

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { reconcileInfrastructure } from "../../src/app/reconcile.js";
-import { createPgStores } from "../../src/app/persistence.js";
+import { createPgStores } from "../../src/store/persistence.js";
 import { startLocalPostgres } from "../support/local-postgres.js";
 
 test("real PgAuditStore and PgOutboxStore persist against PostgreSQL", async () => {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type pg from "pg";
-import { PgAuditStore, PgOutboxStore, createPgStores } from "../src/app/persistence.js";
+import { PgAuditStore, PgOutboxStore, createPgStores } from "../src/store/persistence.js";
 
 function createFakeClient(rows: unknown[] = []): pg.ClientBase {
   return {
@@ -43,15 +43,15 @@ test("PgAuditStore appends an audit record", async () => {
 test("PgOutboxStore enqueues and claims items", async () => {
   const now = new Date("2026-01-01T00:00:00Z");
   const rows = [
-    {
-      id: "outbox-1",
-      topic: "message.created",
-      payload: { id: "m-1" },
-      attempts: 0,
-      next_attempt_at: now,
-      status: "pending",
-      error: null,
-    },
+    [
+      "outbox-1",
+      "message.created",
+      { id: "m-1" },
+      0,
+      now,
+      "pending",
+      null,
+    ],
   ];
   const client = createFakeClient(rows);
   const store = new PgOutboxStore(client);

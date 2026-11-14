@@ -1,4 +1,4 @@
-import { applyMigrations, connectDatabase } from "./migrations.js";
+import { applyMigrations, connectDatabase } from "../store/migrations.js";
 
 async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
