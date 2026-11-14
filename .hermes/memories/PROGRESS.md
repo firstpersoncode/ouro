@@ -38,7 +38,7 @@
     - [x] Subitem 3.1.1: Atomic commit and rollback tests (test-only state fixture table; success commits state, audit and outbox; injected failure at each write rolls back all three)
   - [ ] Item 3.2: Harden and verify outbox claiming, retry and worker interruption
     - [x] Subitem 3.2.1: Claimed timestamp migration and reclaim support in PgOutboxStore
-    - [ ] Subitem 3.2.2: Concurrent claim exclusivity on real PostgreSQL
+    - [x] Subitem 3.2.2: Concurrent claim exclusivity on real PostgreSQL
     - [ ] Subitem 3.2.3: Handler failure retry scheduling on real PostgreSQL
     - [ ] Subitem 3.2.4: Worker interruption reclaim and subsequent delivery on real PostgreSQL
     - [ ] Subitem 3.2.5: Overlapping processOutbox tick guard in worker

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { auditEvents, outboxItems } from "./schema.js";
 import { eq, and, lte, inArray, sql } from "drizzle-orm";
+import { withTransaction } from "./migrations.js";
 import type { AuditRecord, AuditStore } from "../app/audit.js";
 import type { OutboxItem, OutboxInput, OutboxStore } from "../app/outbox.js";
 
@@ -64,29 +65,31 @@ export class PgOutboxStore implements OutboxStore {
   }
 
   async claim(batchSize: number): Promise<OutboxItem[]> {
-    const pending = await this.db
-      .select({ id: outboxItems.id })
-      .from(outboxItems)
-      .where(and(eq(outboxItems.status, "pending"), lte(outboxItems.nextAttemptAt, new Date())))
-      .orderBy(outboxItems.nextAttemptAt)
-      .limit(batchSize)
-      .for("update", { skipLocked: true });
-    const ids = pending.map((row: any) => row.id);
-    if (ids.length === 0) return [];
-    const updated = await this.db
-      .update(outboxItems)
-      .set({ status: "claimed", claimedAt: new Date(), updatedAt: new Date() })
-      .where(inArray(outboxItems.id, ids))
-      .returning();
-    return updated.map((row: any) => ({
-      id: row.id,
-      topic: row.topic,
-      payload: row.payload,
-      attempts: row.attempts,
-      nextAttemptAt: row.nextAttemptAt,
-      status: row.status as OutboxItem["status"],
-      error: row.error ?? undefined,
-    }));
+    return withTransaction(this.client, async () => {
+      const pending = await this.db
+        .select({ id: outboxItems.id })
+        .from(outboxItems)
+        .where(and(eq(outboxItems.status, "pending"), lte(outboxItems.nextAttemptAt, new Date())))
+        .orderBy(outboxItems.nextAttemptAt)
+        .limit(batchSize)
+        .for("update", { skipLocked: true });
+      const ids = pending.map((row: any) => row.id);
+      if (ids.length === 0) return [];
+      const updated = await this.db
+        .update(outboxItems)
+        .set({ status: "claimed", claimedAt: new Date(), updatedAt: new Date() })
+        .where(inArray(outboxItems.id, ids))
+        .returning();
+      return updated.map((row: any) => ({
+        id: row.id,
+        topic: row.topic,
+        payload: row.payload,
+        attempts: row.attempts,
+        nextAttemptAt: row.nextAttemptAt,
+        status: row.status as OutboxItem["status"],
+        error: row.error ?? undefined,
+      }));
+    });
   }
 
   async complete(id: string): Promise<void> {
