@@ -8,8 +8,8 @@ test("local PostgreSQL applies all migrations on first run and none on second ru
   const fixture = await startLocalPostgres();
   try {
     const first = await reconcileInfrastructure({ databaseUrl: fixture.connectionString });
-    assert.equal(first.appliedMigrations.length, 1);
-    assert.deepEqual([...first.appliedMigrations].sort(), ["0000_initial"]);
+    assert.equal(first.appliedMigrations.length, 2);
+    assert.deepEqual([...first.appliedMigrations].sort(), ["0000_initial", "0001_constraints"]);
 
     const second = await reconcileInfrastructure({ databaseUrl: fixture.connectionString });
     assert.deepEqual(second.appliedMigrations, []);
@@ -19,7 +19,7 @@ test("local PostgreSQL applies all migrations on first run and none on second ru
     const history = await client.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM drizzle.__drizzle_migrations",
     );
-    assert.equal(Number(history.rows[0]?.count), 1);
+    assert.equal(Number(history.rows[0]?.count), 2);
     await client.end();
   } finally {
     await fixture.stop();

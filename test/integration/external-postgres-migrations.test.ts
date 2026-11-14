@@ -45,7 +45,7 @@ test("external PostgreSQL validates, migrates on first run, and applies none on 
       infrastructurePath: "",
       databasePassword: fixture.password,
     });
-    assert.equal(first.length, 1);
+    assert.equal(first.length, 2);
 
     const second = await runSetupMigrations(config, {
       infrastructurePath: "",

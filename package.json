@@ -28,13 +28,13 @@
     "reconcile": "node dist/src/app/reconcile.js"
   },
   "dependencies": {
-    "@types/express": "^5.0.6",
     "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
     "pg": "^8.13.1",
     "yaml": "^2.7.0"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
     "drizzle-kit": "^0.31.11",

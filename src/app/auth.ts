@@ -36,21 +36,21 @@ function parseBearerToken(authorization: string | undefined): string | null {
  * mechanism rather than hard-coding them.
  */
 export function createAuthenticator(config: AuthConfig): Authenticator {
-  const roles: Array<[ActorRole, string | undefined]> = [
-    ["owner", config.ownerToken],
-    ["owner", config.backendToken],
-    ["worker", config.workerToken],
-    ["integration", config.integrationToken],
+  const entries: Array<{ role: ActorRole; token: string | undefined; id: string; name: string }> = [
+    { role: "owner", token: config.ownerToken, id: "owner", name: "owner" },
+    { role: "owner", token: config.backendToken, id: "dashboard-proxy", name: "dashboard-proxy" },
+    { role: "worker", token: config.workerToken, id: "worker", name: "worker" },
+    { role: "integration", token: config.integrationToken, id: "integration", name: "integration" },
   ];
   return {
     authenticate(request: AuthenticatedRequest): Actor | null {
       const token = parseBearerToken(request.authorization);
       if (!token) return null;
-      for (const [role, expected] of roles) {
-        if (expected && token.length === expected.length) {
+      for (const entry of entries) {
+        if (entry.token && token.length === entry.token.length) {
           try {
-            if (timingSafeEqual(Buffer.from(token), Buffer.from(expected))) {
-              return { id: role, role, name: role };
+            if (timingSafeEqual(Buffer.from(token), Buffer.from(entry.token))) {
+              return { id: entry.id, role: entry.role, name: entry.name };
             }
           } catch {
             // Fall through.
