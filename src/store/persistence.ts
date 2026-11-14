@@ -75,7 +75,7 @@ export class PgOutboxStore implements OutboxStore {
     if (ids.length === 0) return [];
     const updated = await this.db
       .update(outboxItems)
-      .set({ status: "claimed", updatedAt: new Date() })
+      .set({ status: "claimed", claimedAt: new Date(), updatedAt: new Date() })
       .where(inArray(outboxItems.id, ids))
       .returning();
     return updated.map((row: any) => ({
@@ -111,6 +111,15 @@ export class PgOutboxStore implements OutboxStore {
       .where(eq(outboxItems.id, id))
       .returning({ id: outboxItems.id });
     if (result.length === 0) throw new Error(`Outbox item ${id} not found.`);
+  }
+
+  async reclaim(staleBefore: Date): Promise<number> {
+    const result = await this.db
+      .update(outboxItems)
+      .set({ status: "pending", claimedAt: null, nextAttemptAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(outboxItems.status, "claimed"), lte(outboxItems.claimedAt, staleBefore)))
+      .returning({ id: outboxItems.id });
+    return result.length;
   }
 }
 

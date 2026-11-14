@@ -1,0 +1,1 @@
+ALTER TABLE "outbox_items" ADD COLUMN "claimed_at" timestamp with time zone;

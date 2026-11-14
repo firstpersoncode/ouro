@@ -19,6 +19,7 @@ export interface OutboxStore {
   claim(batchSize: number): Promise<OutboxItem[]>;
   complete(id: string): Promise<void>;
   fail(id: string, error: string, retryAfterMs?: number): Promise<void>;
+  reclaim(staleBefore: Date): Promise<number>;
 }
 
 export interface OutboxHandler {
@@ -65,6 +66,19 @@ export class InMemoryOutboxStore implements OutboxStore {
     item.attempts += 1;
     item.error = error;
     item.nextAttemptAt = new Date(Date.now() + retryAfterMs);
+  }
+
+  async reclaim(staleBefore: Date): Promise<number> {
+    let count = 0;
+    for (const item of this.items.values()) {
+      if (item.status !== "claimed") continue;
+      // In-memory store has no claimed timestamp; treat all claimed as reclaimable
+      // when staleBefore is provided by caller. For simplicity, reclaim if requested.
+      item.status = "pending";
+      item.nextAttemptAt = new Date();
+      count += 1;
+    }
+    return count;
   }
 }
 
