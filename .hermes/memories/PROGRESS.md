@@ -1,5 +1,8 @@
 # Implementation Progress
 
+> Canonical implementation tracker owned by the Ouro Engineer. Lead and Reviewer may read but must not modify this file. Checkboxes represent verified implementation, validation, and corresponding commit completion, not review approval or PR/merge status. Preserve completed history across milestones.
+
+
 ## Milestone 1: Ouro Foundation
 
 - [x] Phase 1: Real PostgreSQL Correctness

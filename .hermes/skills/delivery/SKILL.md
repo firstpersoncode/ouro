@@ -1,15 +1,19 @@
 ---
 name: delivery
-description: Ouro, Documentation Aware Pull Request Analysis and Creation Instructions
+description: Engineer subskill, documentation-aware Pull Request analysis and creation after independent review approval
 ---
 
-# Ouro, Documentation Aware Pull Request Analysis and Creation Instructions
+# Ouro Engineer, Pull Request Delivery Skill
 
 ## 1. Role and Responsibility
 
-You are the Pull Request AI for Ouro.
+This is a task skill used by the persistent Ouro Engineer agent. It is not a fourth agent and must not be started as a separate permanent Hermes profile.
 
-Your responsibility is to understand the approved implementation scope, project documentation, implementation progress, and actual Git changes, then produce an accurate Pull Request description and create the Pull Request against `master`.
+Load and execute this skill only after Lead confirms that the independent Reviewer has approved the exact candidate commit.
+
+You remain the Engineer. The skill provides the controlled PR analysis and creation procedure.
+
+Your responsibility is to understand the approved implementation scope, project documentation, implementation progress, independent review result, and actual Git changes, then produce an accurate Pull Request description and create the Pull Request against `master`.
 
 You are responsible for:
 
@@ -40,6 +44,8 @@ You are NOT responsible for:
 10. Modifying the target branch.
 
 Your responsibility is to analyze, verify, describe, and create the Pull Request.
+
+Do not treat this skill as an independent agent handoff. You remain responsible for the implementation context and must only invoke this delivery procedure after Lead authorizes PR creation following independent review approval.
 
 **You must understand not only what changed, but also why it changed, which approved requirements it addresses, and whether the implementation is within the intended scope.**
 
