@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { auditEvents, outboxItems } from "./schema.js";
 import { eq, and, lte, inArray, sql } from "drizzle-orm";
+import { withTransaction } from "./migrations.js";
 import type { AuditRecord, AuditStore } from "../app/audit.js";
 import type { OutboxItem, OutboxInput, OutboxStore } from "../app/outbox.js";
 
@@ -64,29 +65,32 @@ export class PgOutboxStore implements OutboxStore {
   }
 
   async claim(batchSize: number): Promise<OutboxItem[]> {
-    const pending = await this.db
-      .select({ id: outboxItems.id })
-      .from(outboxItems)
-      .where(and(eq(outboxItems.status, "pending"), lte(outboxItems.nextAttemptAt, new Date())))
-      .orderBy(outboxItems.nextAttemptAt)
-      .limit(batchSize)
-      .for("update", { skipLocked: true });
-    const ids = pending.map((row: any) => row.id);
-    if (ids.length === 0) return [];
-    const updated = await this.db
-      .update(outboxItems)
-      .set({ status: "claimed", updatedAt: new Date() })
-      .where(inArray(outboxItems.id, ids))
-      .returning();
-    return updated.map((row: any) => ({
-      id: row.id,
-      topic: row.topic,
-      payload: row.payload,
-      attempts: row.attempts,
-      nextAttemptAt: row.nextAttemptAt,
-      status: row.status as OutboxItem["status"],
-      error: row.error ?? undefined,
-    }));
+    return withTransaction(this.client, async () => {
+      const pending = await this.db
+        .select({ id: outboxItems.id })
+        .from(outboxItems)
+        .where(and(eq(outboxItems.status, "pending"), lte(outboxItems.nextAttemptAt, new Date())))
+        .orderBy(outboxItems.nextAttemptAt)
+        .limit(batchSize)
+        .for("update", { skipLocked: true });
+      const ids = pending.map((row: any) => row.id);
+      if (ids.length === 0) return [];
+      const updated = await this.db
+        .update(outboxItems)
+        .set({ status: "claimed", claimedAt: new Date(), updatedAt: new Date() })
+        .where(inArray(outboxItems.id, ids))
+        .returning();
+      return updated.map((row: any) => ({
+        id: row.id,
+        topic: row.topic,
+        payload: row.payload,
+        attempts: row.attempts,
+        nextAttemptAt: row.nextAttemptAt,
+        status: row.status as OutboxItem["status"],
+        error: row.error ?? undefined,
+        claimedAt: row.claimedAt ?? undefined,
+      }));
+    });
   }
 
   async complete(id: string): Promise<void> {
@@ -105,12 +109,22 @@ export class PgOutboxStore implements OutboxStore {
         status: "pending",
         attempts: sql`${outboxItems.attempts} + 1`,
         error,
+        claimedAt: null,
         nextAttemptAt: new Date(Date.now() + retryAfterMs),
         updatedAt: new Date(),
       })
       .where(eq(outboxItems.id, id))
       .returning({ id: outboxItems.id });
     if (result.length === 0) throw new Error(`Outbox item ${id} not found.`);
+  }
+
+  async reclaim(staleBefore: Date): Promise<number> {
+    const result = await this.db
+      .update(outboxItems)
+      .set({ status: "pending", claimedAt: null, nextAttemptAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(outboxItems.status, "claimed"), lte(outboxItems.claimedAt, staleBefore)))
+      .returning({ id: outboxItems.id });
+    return result.length;
   }
 }
 

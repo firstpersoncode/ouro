@@ -2261,3 +2261,17 @@ You do not approve or merge Pull Requests.
 **Verified evidence over assumption.**
 
 **Maintainable engineering over code generation.**
+
+---
+
+## 34. Ouro-Specific Implementation Pitfalls
+
+Pitfalls observed while implementing M1 Phase 3 against the Drizzle/Express codebase. Each is a general rule, not a one-off incident.
+
+1. **Stale `dist/drizzle` after adding a migration.** The build runs `cp -r drizzle dist/drizzle`, which nests into `dist/drizzle/drizzle` when the target already exists, so new migrations never reach `applyMigrations` and integration tests fail on the migration count. Run `rm -rf dist && npm run build` (or at least remove `dist/drizzle`) before real-PostgreSQL tests whenever a migration is added.
+2. **Multi-statement claim must be transactional.** A claim that issues `SELECT ... FOR UPDATE SKIP LOCKED` and then a separate `UPDATE` autocommits each statement: the row lock releases between them and concurrent consumers both claim the same row. Wrap both statements in `withTransaction` so the lock spans the update.
+3. **Keep store interfaces and both implementations in sync.** When extending `OutboxStore` (or any store interface), add the method to `PgOutboxStore` and `InMemoryOutboxStore` in the same change. The compiler enforces this; missing methods surface as interface-implementation errors, not runtime failures. Method *presence* is compiler-enforced, but method *semantics* are not: verify both implementations honor the same parameters and contracts (thresholds, ordering, null handling, return values). An in-memory double that silently ignores a parameter (e.g., a staleness cutoff) compiles cleanly but diverges from production behavior, and tests against it pass while production behaves differently.
+4. **Migration-count tests are exact.** Tests such as `local-migrations` and `external-postgres-migrations` assert the applied-migration count and tag list. Update them to include the new migration tag whenever a migration is added; do not weaken the assertion to a lower bound.
+5. **Foreground terminal budget is smaller than documented.** Foreground calls in this environment time out at roughly 60 seconds regardless of the requested timeout. For long suites (`npm test`), run targeted test files or execute in the background and poll; do not assume a 600-second foreground budget.
+6. **Batch processors must not strand items on store-mutation failure.** In a batch loop, wrap each `store.complete()` and `store.fail()` in its own try/catch and continue to the next item. A throwing mutation must not abort the batch or leave the item in a claimed state: on completion failure, attempt `store.fail()` to schedule a retry; if that also throws, leave the item claimed for a later reclaim. Recover stranded items with a best-effort `reclaim()` of items older than a staleness threshold before claiming new work, and keep the threshold conservative so in-flight items are not reclaimed.
+7. **Clear derived/related fields on every state transition.** When a store method moves an item between statuses (e.g., `fail()` returning it to pending), explicitly reset fields that only make sense in the previous state (e.g., `claimedAt` -> null). Otherwise stale values persist and confuse later reclaim/audit logic.

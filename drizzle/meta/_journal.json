@@ -15,6 +15,13 @@
       "when": 1794638107544,
       "tag": "0001_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794652388005,
+      "tag": "0002_lazy_lilandra",
+      "breakpoints": true
     }
   ]
 }
