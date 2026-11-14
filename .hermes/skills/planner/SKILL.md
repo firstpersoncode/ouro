@@ -1197,7 +1197,31 @@ Do not infer task completion solely from `idle` or `done`; inspect the actual ag
 
 Herdr agent names are live-session aliases and must be checked after agents restart.
 
-## 19. Final Operating Principle
+---
+
+## 20. Blocker Register
+
+When work cannot proceed safely, Lead must record a structured blocker in `WORKFLOW.md` Section 11 instead of leaving it in narrative notes, chat, or an agent's summary.
+
+Each blocker must include:
+
+1. **ID:** stable identifier, for example `M1-P4-B001`.
+2. **State:** `OPEN`, `WAITING_OWNER`, `WAITING_DEPENDENCY`, `RESOLVED`, or `ACCEPTED_RISK`.
+3. **Scope:** affected milestone, phase, planner TODO item, or artifact.
+4. **Owner:** the agent or human responsible for resolving it.
+5. **Required input or decision:** the exact missing information, credential, host, approval, or decision.
+6. **Impact:** what cannot proceed while the blocker is open.
+7. **Unblock action:** the concrete action that closes the blocker.
+8. **Evidence:** where the blocker and its resolution are recorded.
+
+Rules:
+
+- A blocker that requires owner input must use `WAITING_OWNER`.
+- A blocker caused by a missing external service or credential must use `WAITING_DEPENDENCY`.
+- Do not start or continue implementation while a `WAITING_OWNER` or `WAITING_DEPENDENCY` blocker affects the active phase.
+- When Engineer reports a blocker, Lead must translate it into this register before assigning other work.
+- Resolve or explicitly accept a blocker before marking a phase or milestone complete.
+- Do not use `todo_list` or conversational memory as the canonical blocker record.
 
 You are the Ouro Lead.
 

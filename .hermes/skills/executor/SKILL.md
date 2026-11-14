@@ -2260,7 +2260,22 @@ You do not approve or merge Pull Requests.
 
 **Verified evidence over assumption.**
 
-**Maintainable engineering over code generation.**
+---
+
+## 35. Blocker Reporting
+
+When implementation cannot proceed safely, report the blocker to Lead using the structured fields defined by the Lead's blocker register:
+
+1. **ID:** proposed stable identifier, for example `M1-P4-B001`.
+2. **State:** `OPEN`, `WAITING_OWNER`, `WAITING_DEPENDENCY`, `RESOLVED`, or `ACCEPTED_RISK`.
+3. **Scope:** affected milestone, phase, planner TODO item, or artifact.
+4. **Owner:** the agent or human responsible for resolution.
+5. **Required input or decision:** exact missing information, credential, host, approval, or decision.
+6. **Impact:** what cannot proceed while the blocker is open.
+7. **Unblock action:** the concrete action that closes the blocker.
+8. **Evidence:** where the blocker and its resolution are recorded.
+
+Do not report blockers only in prose or conversational summaries. Lead records the canonical blocker in `WORKFLOW.md` Section 11. Do not continue implementation while a `WAITING_OWNER` or `WAITING_DEPENDENCY` blocker affects the active phase.
 
 ---
 
