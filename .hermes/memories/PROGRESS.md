@@ -36,12 +36,12 @@
 - [ ] Phase 3: Durable Audit and Outbox Proof
   - [x] Item 3.1: Prove atomic state, audit and outbox persistence
     - [x] Subitem 3.1.1: Atomic commit and rollback tests (test-only state fixture table; success commits state, audit and outbox; injected failure at each write rolls back all three)
-  - [ ] Item 3.2: Harden and verify outbox claiming, retry and worker interruption
+  - [x] Item 3.2: Harden and verify outbox claiming, retry and worker interruption
     - [x] Subitem 3.2.1: Claimed timestamp migration and reclaim support in PgOutboxStore
     - [x] Subitem 3.2.2: Concurrent claim exclusivity on real PostgreSQL
     - [x] Subitem 3.2.3: Handler failure retry scheduling on real PostgreSQL
     - [x] Subitem 3.2.4: Worker interruption reclaim and subsequent delivery on real PostgreSQL
-    - [ ] Subitem 3.2.5: Overlapping processOutbox tick guard in worker
+    - [x] Subitem 3.2.5: Overlapping processOutbox tick guard in worker
 - [ ] Phase 4: CI/CD and Milestone Acceptance
   - [ ] Item 4.1: Produce a versioned production application artifact in CI
     - [ ] Subitem 4.1.1: Docker build and SHA-tagged image artifact workflow

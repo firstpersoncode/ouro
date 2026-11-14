@@ -22,16 +22,26 @@ export function startWorker(options: WorkerOptions = {}): WorkerHandle {
   const intervalMs = options.intervalMs ?? 1000;
   logger.info("worker started", { intervalMs });
   let stopped = false;
+  let processing = false;
   const interval = setInterval(() => {
     if (stopped) return;
     if (options.outboxStore && options.outboxHandler) {
-      void processOutbox(options.outboxStore, options.outboxHandler, {
-        batchSize: options.outboxBatchSize,
-      }).catch((error: unknown) => {
-        logger.error("outbox processing failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
+      if (processing) {
+        logger.info("worker tick skipped: previous outbox processing still running", {});
+      } else {
+        processing = true;
+        void processOutbox(options.outboxStore, options.outboxHandler, {
+          batchSize: options.outboxBatchSize,
+        })
+          .catch((error: unknown) => {
+            logger.error("outbox processing failed", {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          })
+          .finally(() => {
+            processing = false;
+          });
+      }
     }
     logger.info("worker tick", {});
   }, intervalMs);
