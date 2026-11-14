@@ -48,6 +48,10 @@
 
     Commits: `8f722be`, `bf2ff14`, `f12eef6`, `e9c0e60`, `7385498`
     Validation: phase3-outbox-claim.test.ts, phase3-outbox-retry.test.ts, phase3-outbox-reclaim.test.ts, worker.test.ts pass; lint and build pass
+- [x] Phase 3 Review Corrections (Round 1)
+  - [x] RC-1: processOutbox resilient batch handling (F1)
+  - [x] RC-2: InMemoryOutboxStore.reclaim honors staleBefore (F2)
+  - [x] RC-3: PgOutboxStore.fail clears claimedAt (F3)
 - [ ] Phase 4: CI/CD and Milestone Acceptance
   - [ ] Item 4.1: Produce a versioned production application artifact in CI
     - [ ] Subitem 4.1.1: Docker build and SHA-tagged image artifact workflow

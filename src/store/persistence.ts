@@ -88,6 +88,7 @@ export class PgOutboxStore implements OutboxStore {
         nextAttemptAt: row.nextAttemptAt,
         status: row.status as OutboxItem["status"],
         error: row.error ?? undefined,
+        claimedAt: row.claimedAt ?? undefined,
       }));
     });
   }
@@ -108,6 +109,7 @@ export class PgOutboxStore implements OutboxStore {
         status: "pending",
         attempts: sql`${outboxItems.attempts} + 1`,
         error,
+        claimedAt: null,
         nextAttemptAt: new Date(Date.now() + retryAfterMs),
         updatedAt: new Date(),
       })

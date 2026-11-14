@@ -10,6 +10,7 @@ export interface OutboxItem {
   nextAttemptAt: Date;
   status: OutboxStatus;
   error?: string;
+  claimedAt?: Date;
 }
 
 export type OutboxInput = Pick<OutboxItem, "topic" | "payload">;
@@ -48,6 +49,7 @@ export class InMemoryOutboxStore implements OutboxStore {
       if (claimed.length >= batchSize) break;
       if (item.status !== "pending" || item.nextAttemptAt > now) continue;
       item.status = "claimed";
+      item.claimedAt = new Date();
       claimed.push(item);
     }
     return claimed;
@@ -72,9 +74,9 @@ export class InMemoryOutboxStore implements OutboxStore {
     let count = 0;
     for (const item of this.items.values()) {
       if (item.status !== "claimed") continue;
-      // In-memory store has no claimed timestamp; treat all claimed as reclaimable
-      // when staleBefore is provided by caller. For simplicity, reclaim if requested.
+      if (!item.claimedAt || item.claimedAt > staleBefore) continue;
       item.status = "pending";
+      item.claimedAt = undefined;
       item.nextAttemptAt = new Date();
       count += 1;
     }
@@ -88,13 +90,45 @@ export async function processOutbox(
   options: { batchSize?: number } = {},
 ): Promise<number> {
   const batchSize = options.batchSize ?? 10;
+  // Recover items stranded by a previous interrupted/failed run before claiming new work.
+  try {
+    await store.reclaim(new Date(Date.now() - 30_000));
+  } catch {
+    // Reclaim is best-effort; continue with normal claiming.
+  }
   const claimed = await store.claim(batchSize);
   for (const item of claimed) {
+    let handlerError: unknown;
     try {
       await handler(item);
+    } catch (error) {
+      handlerError = error;
+    }
+
+    if (handlerError !== undefined) {
+      try {
+        await store.fail(
+          item.id,
+          handlerError instanceof Error ? handlerError.message : String(handlerError),
+        );
+      } catch {
+        // Leave the item claimed; reclaim will recover it later.
+      }
+      continue;
+    }
+
+    try {
       await store.complete(item.id);
     } catch (error) {
-      await store.fail(item.id, error instanceof Error ? error.message : String(error));
+      // Completion failed: schedule a retry instead of leaving the item claimed.
+      try {
+        await store.fail(
+          item.id,
+          error instanceof Error ? error.message : String(error),
+        );
+      } catch {
+        // Leave the item claimed; reclaim will recover it later.
+      }
     }
   }
   return claimed.length;
