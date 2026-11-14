@@ -1,4 +1,5 @@
-import { pgTable, uuid, text, timestamp, jsonb, integer } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, jsonb, integer, index, unique } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const auditEvents = pgTable("audit_events", {
   id: uuid("id").primaryKey(),
@@ -11,21 +12,29 @@ export const auditEvents = pgTable("audit_events", {
   metadata: jsonb("metadata"),
 });
 
-export const outboxItems = pgTable("outbox_items", {
-  id: uuid("id").primaryKey(),
-  topic: text("topic").notNull(),
-  payload: jsonb("payload").notNull(),
-  attempts: integer("attempts").notNull().default(0),
-  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
-  status: text("status").notNull().default("pending"),
-  error: text("error"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const outboxItems = pgTable(
+  "outbox_items",
+  {
+    id: uuid("id").primaryKey(),
+    topic: text("topic").notNull(),
+    payload: jsonb("payload").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    status: text("status").notNull().default("pending"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pendingIdx: index("outbox_items_pending_idx")
+      .on(table.nextAttemptAt)
+      .where(sql`status = 'pending'`),
+  }),
+);
 
 export const documents = pgTable("documents", {
   id: uuid("id").primaryKey(),
-  parentId: uuid("parent_id"),
+  parentId: uuid("parent_id").references((): any => documents.id, { onDelete: "cascade" }),
   siblingOrder: integer("sibling_order").notNull().default(0),
   pageType: text("page_type").notNull(),
   title: text("title").notNull(),
@@ -36,15 +45,21 @@ export const documents = pgTable("documents", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const documentRevisions = pgTable("document_revisions", {
-  id: uuid("id").primaryKey(),
-  documentId: uuid("document_id").notNull(),
-  revision: integer("revision").notNull(),
-  contentBlocks: jsonb("content_blocks").notNull().default([]),
-  metadata: jsonb("metadata").notNull().default({}),
-  actorId: text("actor_id").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const documentRevisions = pgTable(
+  "document_revisions",
+  {
+    id: uuid("id").primaryKey(),
+    documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    contentBlocks: jsonb("content_blocks").notNull().default([]),
+    metadata: jsonb("metadata").notNull().default({}),
+    actorId: text("actor_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    documentRevisionUnique: unique().on(table.documentId, table.revision),
+  }),
+);
 
 export const conversations = pgTable("conversations", {
   id: uuid("id").primaryKey(),
@@ -64,7 +79,3 @@ export const dashboardSessions = pgTable("dashboard_sessions", {
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
 });
 
-export const migrationHistory = pgTable("migration_history", {
-  id: text("id").primaryKey(),
-  appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
-});

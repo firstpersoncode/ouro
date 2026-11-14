@@ -231,11 +231,6 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
       }
     }
 
-    if (method !== "GET" && method !== "POST" && method !== "OPTIONS") {
-      methodNotAllowed(res);
-      return;
-    }
-
     next();
   });
 
@@ -391,6 +386,7 @@ if (process.argv[1]?.endsWith("app/api.js")) {
     ownerToken: process.env.OURO_OWNER_TOKEN,
     workerToken: process.env.OURO_WORKER_TOKEN,
     integrationToken: process.env.OURO_INTEGRATION_TOKEN,
+    backendToken: process.env.OURO_BACKEND_TOKEN,
   });
   const server = await startApi({ databaseUrl, authenticator });
   const shutdown = () => {

@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 export type ActorRole = "owner" | "worker" | "integration";
 
 export interface Actor {
@@ -11,6 +13,7 @@ export interface AuthConfig {
   ownerToken?: string;
   workerToken?: string;
   integrationToken?: string;
+  backendToken?: string;
 }
 
 export interface AuthenticatedRequest {
@@ -35,6 +38,7 @@ function parseBearerToken(authorization: string | undefined): string | null {
 export function createAuthenticator(config: AuthConfig): Authenticator {
   const roles: Array<[ActorRole, string | undefined]> = [
     ["owner", config.ownerToken],
+    ["owner", config.backendToken],
     ["worker", config.workerToken],
     ["integration", config.integrationToken],
   ];
@@ -43,8 +47,14 @@ export function createAuthenticator(config: AuthConfig): Authenticator {
       const token = parseBearerToken(request.authorization);
       if (!token) return null;
       for (const [role, expected] of roles) {
-        if (expected && token === expected) {
-          return { id: role, role, name: role };
+        if (expected && token.length === expected.length) {
+          try {
+            if (timingSafeEqual(Buffer.from(token), Buffer.from(expected))) {
+              return { id: role, role, name: role };
+            }
+          } catch {
+            // Fall through.
+          }
         }
       }
       return null;

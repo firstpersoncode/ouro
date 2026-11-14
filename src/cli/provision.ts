@@ -225,6 +225,7 @@ export async function provisionOuro(
       OURO_OWNER_TOKEN: generateInternalSecret(),
       OURO_WORKER_TOKEN: generateInternalSecret(),
       OURO_INTEGRATION_TOKEN: generateInternalSecret(),
+      OURO_BACKEND_TOKEN: generateInternalSecret(),
     },
   );
   if (authSecretResult.created) createdSecrets.push(SECRET_FILES.auth);
