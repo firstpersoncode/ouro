@@ -100,7 +100,7 @@ export async function runSetupMigrations(
     await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
 
-  let projectName = "ouro-test";
+  let projectName = "";
   try {
     const composeEnv = await (await import("node:fs/promises")).readFile(
       path.join(configDir(config), "compose.env"),
@@ -108,8 +108,9 @@ export async function runSetupMigrations(
     );
     const match = composeEnv.match(/^COMPOSE_PROJECT_NAME=(.+)$/m);
     if (match?.[1]) projectName = match[1].trim();
+    else throw new Error("COMPOSE_PROJECT_NAME not found in compose.env");
   } catch {
-    // Keep the default project name.
+    throw new Error(`Missing or invalid compose.env: ${path.join(configDir(config), "compose.env")}`);
   }
 
   const baseArgs = containerId
