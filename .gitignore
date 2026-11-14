@@ -7,3 +7,4 @@ infrastructure/config/*.yaml
 !infrastructure/config/*.example.yaml
 .next
 *.tsbuildinfo
+.DS_Store

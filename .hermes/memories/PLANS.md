@@ -1,5 +1,7 @@
 # Ouro Development Plan
 
+> **State verification note:** The repository revision, branch, test, CI, and deployment observations below are a historical planning snapshot. They are not live status. Lead must verify current Git state, PR state, and validation evidence before directing implementation.
+
 ## Current State
 
 ### Repository
@@ -8,7 +10,7 @@
 - Revision: `ee2547d`.
 - Working tree: clean during assessment.
 - Documentation reviewed: all six Markdown files under `docs/`, including update commits `5553b85` and `fca97bb`.
-- Existing Hermes TODO list before planning: empty.
+- Historical planning note: the Hermes `todo_list` was empty before planning. It is not the canonical project tracker; `.hermes/memories/PROGRESS.md` is authoritative for implementation progress.
 
 ### Validation evidence
 
@@ -324,22 +326,50 @@ Deploy runs `43371456078`, `43412576484` and `43412695466` failed before creatin
 - `docs/5.Setup.md`: sections 3–9 define configuration, database selection, owner access, secrets, non-destructive deployment and consistency requirements.
 - `docs/6.RoadMap.md`: Milestone 1 scope, deliverables and exit criteria determine the active sequence and completion boundary.
 
-## Hermes TODO Status
+## Workflow Tracking
 
-- The Hermes TODO list is currently empty (revision 0); `.hermes/memory/PROGRESS.md` is the active tracker.
-- Planning created revision 1 with 14 pending nodes: one milestone parent, four phase parents and nine actionable tasks.
-- Task order: `M1-P1-T1`, `M1-P1-T2`, `M1-P2-T3`, `M1-P2-T4`, `M1-P3-T5`, `M1-P3-T6`, `M1-P4-T7`, `M1-P4-T8`, `M1-P4-T9`.
-- Phase 1 items are complete; Phase 2 items are next.
-- No existing tasks required preservation or rewriting.
+The persistent implementation tracker is `.hermes/memories/PROGRESS.md`.
 
-## Execution Authorization
+The active plan is `.hermes/memories/PLANS.md`.
 
-The plan is prepared and persisted in `.hermes/memory/PLANS.md`.
+The Lead coordination state is `.hermes/memories/WORKFLOW.md`.
 
-Phase 1 has been implemented and merged in PR #6; Phase 2 has been implemented on branch implementation/phase-2-authenticated-controller-boundary (commits 9440269, 9ad3953). Phases 3–4 have not been implemented.
+Do not use Hermes `todo_list` as the canonical project tracker. The repository files are the shared records across independent agent sessions.
 
-Awaiting explicit implementation authorization, for example: "Implement M1 Phase 2."
+This plan contains one active milestone, Milestone 1: Ouro Foundation.
 
-**Skipped:** M2 implementation and live database or deployment mutations during planning.
+Some legacy implementation-subitem details are retained inside this plan from the earlier planning cycle. Preserve that historical context. For new planning, keep implementation subitems in `PROGRESS.md`; do not add new implementation subitems to `PLANS.md`.
 
-**Risk:** Current Deploy is nonfunctional and canonical dashboard data APIs are unauthenticated. Do not treat the current HEAD as production-ready.
+## Current Execution Guidance
+
+This file is the active plan for **Milestone 1: Ouro Foundation**. It is the only milestone that should be present in `PLANS.md`.
+
+`PROGRESS.md` currently records:
+
+- Phase 1: Real PostgreSQL Correctness, checked complete.
+- Phase 2: Authenticated Controller Boundary, checked complete.
+- Phase 3: Durable Audit and Outbox Proof, pending and expected to be next.
+- Phase 4: CI/CD and Milestone Acceptance, pending.
+
+These are recorded tracker states, not live verification.
+
+Before assigning Phase 3, Lead must reconcile:
+
+1. Current branch and working tree.
+2. Whether Phase 1 and Phase 2 changes are actually present in the current integration history.
+3. Whether the Phase 2 branch and commits recorded above were reviewed and merged.
+4. Whether the `refactor/orm_and_express` branch mentioned in `PROGRESS.md` has been merged, remains active, or changes the M1 implementation baseline.
+5. Whether the current code still matches the assumptions and file paths in this plan.
+6. Whether all prerequisites for Phase 3 are available.
+7. Whether documented owner approval gates require additional authorization.
+
+Do not restart Phase 2 solely because the old planning snapshot says it was awaiting implementation authorization. The current progress tracker records Phase 2 as complete. Verify actual repository evidence and resolve the discrepancy before proceeding.
+
+Once the state is reconciled, Lead may direct Engineer to the next eligible task in this active M1 plan, subject to documented owner approval gates.
+
+Do not plan or start M2 while M1 remains active. Do not treat early M2 schema or dashboard work as approval to implement M2.
+
+**Next expected work, subject to state reconciliation:** Phase 3, Durable Audit and Outbox Proof.
+
+**Current known risks to revalidate:** deployment workflow failures, authentication behavior, external PostgreSQL test availability, and the status of the cross-cutting ORM/Express refactor.
+
