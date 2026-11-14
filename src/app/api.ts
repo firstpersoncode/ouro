@@ -4,40 +4,32 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { createMemoryDashboardStore, createPgDashboardStore, type DashboardStore } from "./dashboardStore.js";
-import { internalError, methodNotAllowed, notFound, sendError, sendJson } from "./http.js";
+import express, { type Request, type Response, type NextFunction } from "express";
+import { createMemoryDashboardStore, createPgDashboardStore, type DashboardStore } from "../store/dashboardStore.js";
+import { methodNotAllowed, notFound, sendError, sendJson } from "./http.js";
 import { createLogger, type Logger } from "./logging.js";
 import { createAuthenticator } from "./auth.js";
 import type { Authenticator } from "./auth.js";
-import { createMemorySessionStore, createPgSessionStore, type SessionStore } from "./sessions.js";
+import { createMemorySessionStore, createPgSessionStore, type SessionStore } from "../store/sessions.js";
 
 export interface ApiOptions {
-  /** Port to bind. Defaults to 3000 for local development. */
   port?: number;
   host?: string;
   logger?: Logger;
-  /** Optional bearer-token authenticator for protected routes. */
   authenticator?: Authenticator;
-  /** Optional owner session store. */
   sessionStore?: SessionStore;
-  /** Optional dashboard data source. */
   dashboardStore?: DashboardStore;
-  /** Directory containing the built React dashboard. */
   dashboardDir?: string;
-  /** Allowed CORS origin(s) for browser access to the API. */
   allowedOrigin?: string;
   allowedOrigins?: string | string[];
   corsOrigin?: string;
   corsOrigins?: string | string[];
   dashboardOrigin?: string;
-  /** CSRF token required on proxied API requests. */
   csrfToken?: string;
   csrfSecret?: string;
   csrf?: string;
-  /** Optional database connection string for the API process. */
   databaseUrl?: string;
 }
-
 
 function normalizeOrigins(value: string | string[] | undefined): string[] {
   if (!value) return [];
@@ -45,10 +37,19 @@ function normalizeOrigins(value: string | string[] | undefined): string[] {
   return values.map((item) => item.trim()).filter(Boolean);
 }
 
+function contentTypeFor(filePath: string): string {
+  if (filePath.endsWith(".html")) return "text/html; charset=utf-8";
+  if (filePath.endsWith(".js")) return "text/javascript; charset=utf-8";
+  if (filePath.endsWith(".css")) return "text/css; charset=utf-8";
+  if (filePath.endsWith(".json")) return "application/json";
+  if (filePath.endsWith(".svg")) return "image/svg+xml";
+  return "application/octet-stream";
+}
+
 export function createApiServer(options: ApiOptions = {}): http.Server {
   const logger = options.logger ?? createLogger("api");
   const dashboardStore = options.dashboardStore ?? createMemoryDashboardStore();
-  const dashboardDir = options.dashboardDir ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dashboard");
+  const dashboardDir = options.dashboardDir ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dashboard");
 
   const allowedOrigins = normalizeOrigins(
     options.allowedOrigins ??
@@ -56,46 +57,19 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
       options.corsOrigins ??
       options.corsOrigin ??
       options.dashboardOrigin ??
-      process.env.OURO_DASHBOARD_ORIGIN ??
-      process.env.DASHBOARD_ORIGIN ??
-      process.env.CORS_ORIGIN,
+      process.env.OURO_DASHBOARD_ORIGIN,
   );
   const csrfToken =
     options.csrfToken ??
     options.csrfSecret ??
     options.csrf ??
     process.env.OURO_CSRF_TOKEN ??
-    process.env.CSRF_TOKEN ??
     "";
-
-  async function serveDashboard(res: http.ServerResponse, requestPath: string): Promise<void> {
-    const relativePath = requestPath === "/" ? "index.html" : path.normalize(requestPath).replace(/^[/\\]+/, "");
-    const resolvedPath = path.resolve(dashboardDir, relativePath);
-    if (!resolvedPath.startsWith(dashboardDir + path.sep)) {
-      notFound(res, "GET", requestPath);
-      return;
-    }
-    try {
-      const stat = await fs.stat(resolvedPath);
-      if (!stat.isFile()) throw new Error("not a file");
-      const body = await fs.readFile(resolvedPath);
-      res.statusCode = 200;
-      res.setHeader("Content-Type", contentTypeFor(resolvedPath));
-      res.end(body);
-    } catch {
-      try {
-        const index = await fs.readFile(path.join(dashboardDir, "index.html"));
-        res.statusCode = 200;
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.end(index);
-      } catch {
-        notFound(res, "GET", requestPath);
-      }
-    }
-  }
 
   const authenticator = options.authenticator;
   const sessionStore = options.sessionStore ?? createMemorySessionStore();
+
+  const app = express();
 
   function parseCookies(header: string | undefined): Record<string, string> {
     const result: Record<string, string> = {};
@@ -111,10 +85,7 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
     return result;
   }
 
-  async function readJsonBody(
-    req: http.IncomingMessage,
-    res: http.ServerResponse,
-  ): Promise<Record<string, unknown> | null> {
+  async function readJsonBody(req: Request, res: Response): Promise<Record<string, unknown> | null> {
     const chunks: Buffer[] = [];
     let size = 0;
     const MAX = 64 * 1024;
@@ -147,9 +118,9 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
     }
   }
 
-  async function actorFromRequest(req: http.IncomingMessage): Promise<import("./auth.js").Actor | null> {
+  async function actorFromRequest(req: Request) {
     if (authenticator) {
-      const actor = authenticator.authenticate({ authorization: req.headers.authorization });
+      const actor = authenticator.authenticate({ authorization: req.headers.authorization as string | undefined });
       if (actor) return actor;
     }
     const cookies = parseCookies(req.headers.cookie);
@@ -161,12 +132,12 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
     return null;
   }
 
-  function isSecureRequest(req: http.IncomingMessage): boolean {
+  function isSecureRequest(req: Request): boolean {
     if (req.headers["x-forwarded-proto"] === "https") return true;
     return Boolean((req.socket as { encrypted?: boolean }).encrypted);
   }
 
-  function setSessionCookie(res: http.ServerResponse, token: string, req: http.IncomingMessage): void {
+  function setSessionCookie(res: Response, token: string, req: Request): void {
     const parts = [
       `ouro_session=${encodeURIComponent(token)}`,
       "HttpOnly",
@@ -178,208 +149,203 @@ export function createApiServer(options: ApiOptions = {}): http.Server {
     res.setHeader("Set-Cookie", parts.join("; "));
   }
 
-  function clearSessionCookie(res: http.ServerResponse, req: http.IncomingMessage): void {
+  function clearSessionCookie(res: Response, req: Request): void {
     const parts = ["ouro_session=", "HttpOnly", "Path=/", "SameSite=Lax", "Max-Age=0"];
     if (isSecureRequest(req)) parts.push("Secure");
     res.setHeader("Set-Cookie", parts.join("; "));
   }
 
-  function isAuthPath(path: string): boolean {
-    return (
-      path === "/api/auth/login" ||
-      path === "/api/login" ||
-      path === "/login" ||
-      path === "/api/auth/logout" ||
-      path === "/api/logout" ||
-      path === "/logout" ||
-      path === "/api/auth/session" ||
-      path === "/api/session"
-    );
+  async function serveDashboard(res: Response, requestPath: string): Promise<void> {
+    const relativePath = requestPath === "/" ? "index.html" : path.normalize(requestPath).replace(/^[/\\]+/, "");
+    const resolvedPath = path.resolve(dashboardDir, relativePath);
+    if (!resolvedPath.startsWith(dashboardDir + path.sep)) {
+      notFound(res, "GET", requestPath);
+      return;
+    }
+    try {
+      const stat = await fs.stat(resolvedPath);
+      if (!stat.isFile()) throw new Error("not a file");
+      const body = await fs.readFile(resolvedPath);
+      res.statusCode = 200;
+      res.setHeader("Content-Type", contentTypeFor(resolvedPath));
+      res.end(body);
+    } catch {
+      try {
+        const index = await fs.readFile(path.join(dashboardDir, "index.html"));
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(index);
+      } catch {
+        notFound(res, "GET", requestPath);
+      }
+    }
   }
 
-  return http.createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    const requestPath = url.pathname;
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
     const requestId = randomUUID();
     res.setHeader("X-Request-Id", requestId);
 
-    void (async () => {
-      try {
-        const method = req.method ?? "GET";
-        const actor = await actorFromRequest(req).catch(() => null);
-        logger.info("request", {
-          requestId,
-          method,
-          path: requestPath,
-          actorId: actor?.id ?? null,
-          actorRole: actor?.role ?? null,
-        });
+    const method = req.method;
+    const requestPath = req.path;
+    const actor = await actorFromRequest(req).catch(() => null);
+    (req as Request & { actor?: unknown }).actor = actor;
+    logger.info("request", {
+      requestId,
+      method,
+      path: requestPath,
+      actorId: (actor as { id?: string } | null)?.id ?? null,
+      actorRole: (actor as { role?: string } | null)?.role ?? null,
+    });
 
-        const origin = req.headers.origin;
-        if (origin) {
-          if (req.method === "OPTIONS") {
-            if (allowedOrigins.includes(origin)) {
-              res.statusCode = 204;
-              res.setHeader("Access-Control-Allow-Origin", origin);
-              res.setHeader("Vary", "Origin");
-              res.setHeader("Access-Control-Allow-Credentials", "true");
-              res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-              res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token");
-              res.setHeader("Access-Control-Max-Age", "600");
-              res.end();
-              return;
-            }
-            sendError(res, 403, "cors_origin_not_allowed", "Origin is not allowed.");
-            return;
-          }
-          if (!allowedOrigins.includes(origin)) {
-            sendError(res, 403, "cors_origin_not_allowed", "Origin is not allowed.");
-            return;
-          }
+    const origin = req.headers.origin;
+    if (origin) {
+      if (method === "OPTIONS") {
+        if (allowedOrigins.includes(origin)) {
+          res.statusCode = 204;
           res.setHeader("Access-Control-Allow-Origin", origin);
           res.setHeader("Vary", "Origin");
           res.setHeader("Access-Control-Allow-Credentials", "true");
-        }
-
-        if (csrfToken && (requestPath === "/me" || requestPath.startsWith("/api/"))) {
-          const supplied = req.headers["x-csrf-token"];
-          if (supplied !== csrfToken) {
-            sendError(res, 403, "csrf_token_invalid", "CSRF token is missing or invalid.");
-            return;
-          }
-        }
-
-        if (method !== "GET" && method !== "POST") {
-          methodNotAllowed(res);
-          return;
-        }
-
-        if (requestPath === "/health") {
-          sendJson(res, 200, { status: "ok" });
-          return;
-        }
-        if (requestPath === "/ready") {
-          try {
-            const status = await dashboardStore.status();
-            sendJson(res, 200, { status: status.database === "ready" ? "ready" : "not-ready", checks: { database: status.database } });
-          } catch {
-            sendJson(res, 200, { status: "not-ready", checks: { database: "not-ready" } });
-          }
-          return;
-        }
-
-        // Auth routes
-        if (requestPath === "/api/auth/login" || requestPath === "/api/login" || requestPath === "/login") {
-          if (method !== "POST") {
-            methodNotAllowed(res);
-            return;
-          }
-          if (!authenticator) {
-            sendError(res, 503, "authenticator_not_configured", "Authentication is not configured.");
-            return;
-          }
-          const body = await readJsonBody(req, res);
-          if (body === null) return;
-          const tokenCandidate =
-            (typeof body.token === "string" && body.token) ||
-            (typeof body.password === "string" && body.password) ||
-            (typeof body.ownerToken === "string" && body.ownerToken) ||
-            null;
-          const authorization =
-            typeof body.authorization === "string" ? body.authorization : tokenCandidate ? `Bearer ${tokenCandidate}` : req.headers.authorization;
-          const actor = authenticator.authenticate({ authorization });
-          if (!actor || actor.role !== "owner") {
-            sendError(res, 401, "unauthorized", "Authentication required.");
-            return;
-          }
-          const sessionToken = await sessionStore.createSession(actor);
-          setSessionCookie(res, sessionToken, req);
-          sendJson(res, 200, actor);
-          return;
-        }
-
-        if (requestPath === "/api/auth/logout" || requestPath === "/api/logout" || requestPath === "/logout") {
-          if (method !== "POST") {
-            methodNotAllowed(res);
-            return;
-          }
-          const cookies = parseCookies(req.headers.cookie);
-          if (cookies.ouro_session) await sessionStore.revokeSession(cookies.ouro_session);
-          clearSessionCookie(res, req);
-          res.statusCode = 204;
+          res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+          res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token");
+          res.setHeader("Access-Control-Max-Age", "600");
           res.end();
           return;
         }
-
-        if (requestPath === "/api/auth/session" || requestPath === "/api/session") {
-          if (method !== "GET") {
-            methodNotAllowed(res);
-            return;
-          }
-          const actor = await actorFromRequest(req);
-          if (!actor) {
-            sendError(res, 401, "unauthorized", "Authentication required.");
-            return;
-          }
-          sendJson(res, 200, actor);
-          return;
-        }
-
-        // Protected canonical reads require an owner.
-        const protectedOwnerPaths = new Set(["/api/status", "/api/documents", "/api/conversations"]);
-        if (protectedOwnerPaths.has(requestPath)) {
-          const actor = await actorFromRequest(req);
-          if (!actor) {
-            sendError(res, 401, "unauthorized", "Authentication required.");
-            return;
-          }
-          if (actor.role !== "owner") {
-            sendError(res, 403, "forbidden", "Insufficient role.");
-            return;
-          }
-          if (requestPath === "/api/status") {
-            sendJson(res, 200, await dashboardStore.status());
-            return;
-          }
-          if (requestPath === "/api/documents") {
-            sendJson(res, 200, await dashboardStore.listDocuments());
-            return;
-          }
-          if (requestPath === "/api/conversations") {
-            sendJson(res, 200, await dashboardStore.listConversations());
-            return;
-          }
-        }
-
-        if (requestPath === "/me") {
-          const actor = await actorFromRequest(req);
-          if (!actor) {
-            // Fall back to bearer-only authenticator behavior for compatibility.
-            if (authenticator) {
-              const bearerActor = authenticator.authenticate({ authorization: req.headers.authorization });
-              if (bearerActor) {
-                sendJson(res, 200, bearerActor);
-                return;
-              }
-            }
-            sendError(res, 401, "unauthorized", "Authentication required.");
-            return;
-          }
-          sendJson(res, 200, actor);
-          return;
-        }
-
-        if (requestPath.startsWith("/api/")) {
-          notFound(res, method, requestPath);
-          return;
-        }
-        await serveDashboard(res, requestPath);
-      } catch (error) {
-        logger.error("request_failed", { requestId, error: error instanceof Error ? error.message : String(error) });
-        sendError(res, 500, "internal_server_error", "Internal server error.");
+        sendError(res, 403, "cors_origin_not_allowed", "Origin is not allowed.");
+        return;
       }
-    })();
+      if (!allowedOrigins.includes(origin)) {
+        sendError(res, 403, "cors_origin_not_allowed", "Origin is not allowed.");
+        return;
+      }
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+    }
+
+    if (csrfToken && (requestPath === "/me" || requestPath.startsWith("/api/"))) {
+      const supplied = req.headers["x-csrf-token"];
+      if (supplied !== csrfToken) {
+        sendError(res, 403, "csrf_token_invalid", "CSRF token is missing or invalid.");
+        return;
+      }
+    }
+
+    next();
   });
+
+  app.get("/health", (_req, res) => {
+    sendJson(res, 200, { status: "ok" });
+  });
+
+  app.get("/ready", async (_req, res) => {
+    try {
+      const status = await dashboardStore.status();
+      sendJson(res, 200, { status: status.database === "ready" ? "ready" : "not-ready", checks: { database: status.database } });
+    } catch {
+      sendJson(res, 200, { status: "not-ready", checks: { database: "not-ready" } });
+    }
+  });
+
+  const handleAuthLogin = async (req: Request, res: Response) => {
+    if (!authenticator) {
+      sendError(res, 503, "authenticator_not_configured", "Authentication is not configured.");
+      return;
+    }
+    const body = await readJsonBody(req, res);
+    if (body === null) return;
+    const tokenCandidate =
+      (typeof body.token === "string" && body.token) ||
+      (typeof body.password === "string" && body.password) ||
+      (typeof body.ownerToken === "string" && body.ownerToken) ||
+      null;
+    const authorization =
+      typeof body.authorization === "string" ? body.authorization : tokenCandidate ? `Bearer ${tokenCandidate}` : req.headers.authorization;
+    const actor = authenticator.authenticate({ authorization: authorization as string | undefined });
+    if (!actor || actor.role !== "owner") {
+      sendError(res, 401, "unauthorized", "Authentication required.");
+      return;
+    }
+    const sessionToken = await sessionStore.createSession(actor);
+    setSessionCookie(res, sessionToken, req);
+    sendJson(res, 200, actor);
+  };
+
+  app.post(["/api/auth/login", "/api/login", "/login"], async (req, res) => {
+    await handleAuthLogin(req, res);
+  });
+
+  app.post(["/api/auth/logout", "/api/logout", "/logout"], async (req, res) => {
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies.ouro_session) await sessionStore.revokeSession(cookies.ouro_session);
+    clearSessionCookie(res, req);
+    res.statusCode = 204;
+    res.end();
+  });
+
+  app.get(["/api/auth/session", "/api/session"], async (req, res) => {
+    const actor = await actorFromRequest(req);
+    if (!actor) {
+      sendError(res, 401, "unauthorized", "Authentication required.");
+      return;
+    }
+    sendJson(res, 200, actor);
+  });
+
+  app.get(["/api/status", "/api/documents", "/api/conversations"], async (req, res) => {
+    const actor = (req as Request & { actor?: unknown }).actor as { role?: string } | null ?? await actorFromRequest(req);
+    if (!actor) {
+      sendError(res, 401, "unauthorized", "Authentication required.");
+      return;
+    }
+    if (actor.role !== "owner") {
+      sendError(res, 403, "forbidden", "Insufficient role.");
+      return;
+    }
+    if (req.path === "/api/status") {
+      sendJson(res, 200, await dashboardStore.status());
+      return;
+    }
+    if (req.path === "/api/documents") {
+      sendJson(res, 200, await dashboardStore.listDocuments());
+      return;
+    }
+    if (req.path === "/api/conversations") {
+      sendJson(res, 200, await dashboardStore.listConversations());
+      return;
+    }
+  });
+
+  app.all("/me", async (req, res) => {
+    const actor = (req as Request & { actor?: unknown }).actor as { id?: string; role?: string } | null ?? await actorFromRequest(req);
+    if (!actor) {
+      if (authenticator) {
+        const bearerActor = authenticator.authenticate({ authorization: req.headers.authorization as string | undefined });
+        if (bearerActor) {
+          sendJson(res, 200, bearerActor);
+          return;
+        }
+      }
+      sendError(res, 401, "unauthorized", "Authentication required.");
+      return;
+    }
+    sendJson(res, 200, actor);
+  });
+
+  app.use("/api", (req, res) => {
+    notFound(res, req.method, req.path);
+  });
+
+  app.get(/.*/, async (req, res) => {
+    await serveDashboard(res, req.path);
+  });
+
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    logger.error("request_failed", { error: error instanceof Error ? error.message : String(error) });
+    if (!res.headersSent) sendError(res, 500, "internal_server_error", "Internal server error.");
+  });
+
+  return http.createServer(app);
 }
 
 export async function startApi(options: ApiOptions = {}): Promise<http.Server> {
@@ -387,12 +353,14 @@ export async function startApi(options: ApiOptions = {}): Promise<http.Server> {
   const port = options.port ?? Number.parseInt(process.env.PORT ?? "3000", 10);
   const host = options.host ?? process.env.HOST ?? "127.0.0.1";
   let client: Client | undefined;
-  if (options.databaseUrl) {
-    client = new Client({ connectionString: options.databaseUrl });
+  const resolvedDatabaseUrl = options.databaseUrl ?? process.env.DATABASE_URL;
+  if (resolvedDatabaseUrl) {
+    client = new Client({ connectionString: resolvedDatabaseUrl });
     await client.connect();
   }
   const server = createApiServer({
     ...options,
+    databaseUrl: resolvedDatabaseUrl,
     dashboardStore: options.dashboardStore ?? (client ? createPgDashboardStore(client) : createMemoryDashboardStore()),
     sessionStore: options.sessionStore ?? (client ? createPgSessionStore(client) : createMemorySessionStore()),
   });
@@ -415,9 +383,10 @@ export async function startApi(options: ApiOptions = {}): Promise<http.Server> {
 if (process.argv[1]?.endsWith("app/api.js")) {
   const databaseUrl = process.env.DATABASE_URL;
   const authenticator = createAuthenticator({
-    ownerToken: process.env.OURO_OWNER_TOKEN ?? process.env.OWNER_TOKEN,
-    workerToken: process.env.OURO_WORKER_TOKEN ?? process.env.WORKER_TOKEN,
-    integrationToken: process.env.OURO_INTEGRATION_TOKEN ?? process.env.INTEGRATION_TOKEN,
+    ownerToken: process.env.OURO_OWNER_TOKEN,
+    workerToken: process.env.OURO_WORKER_TOKEN,
+    integrationToken: process.env.OURO_INTEGRATION_TOKEN,
+    backendToken: process.env.OURO_BACKEND_TOKEN,
   });
   const server = await startApi({ databaseUrl, authenticator });
   const shutdown = () => {
@@ -427,12 +396,4 @@ if (process.argv[1]?.endsWith("app/api.js")) {
   process.on("SIGTERM", shutdown);
 }
 
-function contentTypeFor(filePath: string): string {
-  if (filePath.endsWith(".html")) return "text/html; charset=utf-8";
-  if (filePath.endsWith(".js")) return "text/javascript; charset=utf-8";
-  if (filePath.endsWith(".css")) return "text/css; charset=utf-8";
-  if (filePath.endsWith(".json")) return "application/json";
-  if (filePath.endsWith(".svg")) return "image/svg+xml";
-  return "application/octet-stream";
-}
 

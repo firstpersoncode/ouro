@@ -1,7 +1,7 @@
 import { createLogger, type Logger } from "./logging.js";
 import { processOutbox, type OutboxHandler, type OutboxStore } from "./outbox.js";
-import { connectDatabase } from "./migrations.js";
-import { PgOutboxStore } from "./persistence.js";
+import { connectDatabase } from "../store/migrations.js";
+import { PgOutboxStore } from "../store/persistence.js";
 import { Client } from "pg";
 
 export interface WorkerOptions {

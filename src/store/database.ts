@@ -4,7 +4,9 @@
  * privileges. Local mode is never a fallback for a failing external database.
  */
 import pg from "pg";
-import type { OuroConfig } from "./config.js";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { sql } from "drizzle-orm";
+import type { OuroConfig } from "../cli/config.js";
 
 export const MIN_POSTGRES_MAJOR = 14;
 
@@ -47,9 +49,8 @@ export async function validateExternalDatabase(
   });
   try {
     await client.connect();
-    const versionResult = await client.query<{ version: string }>(
-      "SELECT current_setting('server_version') AS version",
-    );
+    const db: any = drizzle(client as unknown as pg.Client);
+    const versionResult = await db.execute(sql`SELECT current_setting('server_version') AS version`);
     const version = versionResult.rows[0]?.version ?? "";
     const major = Number.parseInt(version.split(".")[0] ?? "", 10);
     if (!Number.isInteger(major) || major < MIN_POSTGRES_MAJOR) {
@@ -58,21 +59,14 @@ export async function validateExternalDatabase(
       );
     }
     // CREATE on the database is required for schema migrations.
-    const privilegeResult = await client.query<{ allowed: boolean }>(
-      "SELECT has_database_privilege(current_user, current_database(), 'CREATE') AS allowed",
-    );
+    const privilegeResult = await db.execute(sql`SELECT has_database_privilege(current_user, current_database(), 'CREATE') AS allowed`);
     const canCreate = privilegeResult.rows[0]?.allowed === true;
     if (!canCreate) {
       throw new Error(
         `Database user ${config.user} lacks CREATE on ${config.name}; migration privileges are required.`,
       );
     }
-    const backupResult = await client.query<{
-      inRecovery: boolean;
-      walLevel: string;
-    }>(
-      "SELECT pg_is_in_recovery() AS \"inRecovery\", current_setting('wal_level') AS \"walLevel\"",
-    );
+    const backupResult = await db.execute(sql`SELECT pg_is_in_recovery() AS "inRecovery", current_setting('wal_level') AS "walLevel"`);
     const backupCapability = {
       inRecovery: backupResult.rows[0]?.inRecovery === true,
       walLevel: backupResult.rows[0]?.walLevel ?? "",

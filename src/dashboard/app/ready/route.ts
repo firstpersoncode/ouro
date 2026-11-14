@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-
-const BACKEND_URL = process.env.BACKEND_URL ?? process.env.OURO_API_URL ?? "http://127.0.0.1:3000";
+import { BACKEND_URL } from "../../lib/env";
 
 export async function GET() {
   const response = await fetch(new URL("/ready", BACKEND_URL));

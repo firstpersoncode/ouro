@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import pg from "pg";
-import { MIGRATIONS, applyMigrations } from "./migrations.js";
-import { configDir, SECRET_FILES, type OuroConfig, dataDir } from "../config.js";
-import { existsSync } from "node:fs";
-import { readSecretEnv } from "../secrets.js";
+import { applyMigrations } from "../store/migrations.js";
+import { configDir, SECRET_FILES, type OuroConfig, dataDir } from "../cli/config.js";
+import { existsSync, readFileSync } from "node:fs";
+import crypto from "node:crypto";
+import { readSecretEnv } from "../cli/secrets.js";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -60,10 +61,10 @@ export async function runSetupMigrations(
     let secret: Record<string, string> = {};
     if (existsSync(secretPath)) {
       secret = await readSecretEnv(secretPath);
-    } else if (!options.databasePassword && !process.env.OURO_DB_PASSWORD) {
+    } else if (!options.databasePassword) {
       throw new Error(`Missing database secret file: ${secretPath}`);
     }
-    const password = options.databasePassword ?? secret.PGPASSWORD ?? process.env.OURO_DB_PASSWORD;
+    const password = options.databasePassword ?? secret.POSTGRES_PASSWORD;
     if (!password) {
       throw new Error("External database password is required.");
     }
@@ -99,7 +100,7 @@ export async function runSetupMigrations(
     await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
 
-  let projectName = "ouro-test";
+  let projectName = "";
   try {
     const composeEnv = await (await import("node:fs/promises")).readFile(
       path.join(configDir(config), "compose.env"),
@@ -107,8 +108,9 @@ export async function runSetupMigrations(
     );
     const match = composeEnv.match(/^COMPOSE_PROJECT_NAME=(.+)$/m);
     if (match?.[1]) projectName = match[1].trim();
+    else throw new Error("COMPOSE_PROJECT_NAME not found in compose.env");
   } catch {
-    // Keep the default project name.
+    throw new Error(`Missing or invalid compose.env: ${path.join(configDir(config), "compose.env")}`);
   }
 
   const baseArgs = containerId
@@ -197,17 +199,55 @@ export async function runSetupMigrations(
     // Database already exists or cannot be created by this user.
   }
 
-  const createTableSql = "CREATE TABLE IF NOT EXISTS migration_history (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());";
-  runDocker([...baseArgs, "-c", createTableSql], undefined, dockerEnv);
+  const migrationsFolder = path.resolve(
+    path.dirname(new URL(import.meta.url).pathname),
+    "../../drizzle",
+  );
+  const journalPath = path.join(migrationsFolder, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+    entries: Array<{ tag: string }>;
+  };
 
   const applied: string[] = [];
-  for (const migration of MIGRATIONS) {
-    const id = migration.id.replace(/'/g, "''");
-    const existing = runDocker([...baseArgs, "-tAc", "SELECT id FROM migration_history WHERE id = '" + id + "';"], undefined, dockerEnv);
-    if (existing.trim()) continue;
-    const migrationSql = "BEGIN; " + migration.sql + "\nINSERT INTO migration_history (id) VALUES ('" + id + "'); COMMIT;";
+  for (const entry of journal.entries) {
+    const tag = entry.tag;
+    const migrationFile = path.join(migrationsFolder, `${tag}.sql`);
+    const migrationSqlRaw = readFileSync(migrationFile, "utf8");
+    const migrationHash = crypto.createHash("sha256").update(migrationSqlRaw).digest("hex");
+
+    let alreadyApplied = false;
+    try {
+      const existing = runDocker(
+        [...baseArgs, "-tAc", `SELECT count(*) FROM drizzle.__drizzle_migrations WHERE hash = '${migrationHash}';`],
+        undefined,
+        dockerEnv,
+      ).trim();
+      alreadyApplied = existing !== "0";
+    } catch {
+      alreadyApplied = false;
+    }
+    if (alreadyApplied) continue;
+
+    const statements = migrationSqlRaw
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim())
+      .filter(Boolean)
+      .map((statement) =>
+        statement
+          .replace(/CREATE TABLE "/g, 'CREATE TABLE IF NOT EXISTS "')
+          .replace(/CREATE INDEX "/g, 'CREATE INDEX IF NOT EXISTS "')
+          .replace(/CREATE UNIQUE INDEX "/g, 'CREATE UNIQUE INDEX IF NOT EXISTS "'),
+      );
+    const migrationSql = [
+      "BEGIN;",
+      "CREATE SCHEMA IF NOT EXISTS drizzle;",
+      "CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);",
+      ...statements,
+      `INSERT INTO drizzle.__drizzle_migrations (hash, created_at) SELECT '${migrationHash}', ${Date.now()} WHERE NOT EXISTS (SELECT 1 FROM drizzle.__drizzle_migrations WHERE hash = '${migrationHash}');`,
+      "COMMIT;",
+    ].join("\n");
     runDocker([...baseArgs, "-f", "/dev/stdin"], migrationSql, dockerEnv);
-    applied.push(migration.id);
+    applied.push(tag);
   }
   return applied;
 }

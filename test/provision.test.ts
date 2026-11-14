@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { localFallbackConfig } from "../src/config.js";
-import { provisionOuro } from "../src/provision.js";
+import { localFallbackConfig } from "../src/cli/config.js";
+import { provisionOuro } from "../src/cli/provision.js";
 
 test("external database provisioning creates no local service and preserves secrets on retry", async () => {
   const deploymentRoot = await mkdtemp(path.join(tmpdir(), "ouro-provision-test-"));
@@ -37,6 +37,6 @@ test("external database provisioning creates no local service and preserves secr
   assert.equal(second.existingInstall, true);
   assert.deepEqual(second.createdSecrets, []);
   assert.equal(await readFile(secretPath, "utf8"), original);
-  assert.match(original, /PGPASSWORD=external-secret/);
-  assert.match(original, /PGHOST=db\.internal\.example\.com/);
+  assert.match(original, /POSTGRES_PASSWORD=external-secret/);
+  assert.match(original, /POSTGRES_HOST=db\.internal\.example\.com/);
 });

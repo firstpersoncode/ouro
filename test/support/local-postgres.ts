@@ -61,7 +61,7 @@ export async function startLocalPostgres(
     POSTGRES_USER: user,
     POSTGRES_PASSWORD: password,
     POSTGRES_DB: database,
-  };
+  } as unknown as NodeJS.ProcessEnv;
 
   runDocker(
     ["compose", "-p", projectName, "-f", composeFile, "up", "-d", "--wait"],

@@ -32,7 +32,3 @@ export function notFound(res: http.ServerResponse, method: string, path: string)
   sendError(res, 404, "not_found", `No route for ${method} ${path}.`);
 }
 
-export function internalError(res: http.ServerResponse, error: unknown): void {
-  void error;
-  sendError(res, 500, "internal_server_error", "Internal server error.");
-}

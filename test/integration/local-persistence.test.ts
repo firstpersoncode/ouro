@@ -43,7 +43,7 @@ test("seeded local PostgreSQL data survives reconciliation and service replaceme
       );
       assert.equal(after.rows.length, 1);
       const history = await restartedClient.query<{ count: string }>(
-        "SELECT count(*)::text AS count FROM migration_history",
+        "SELECT count(*)::text AS count FROM drizzle.__drizzle_migrations",
       );
       assert.ok(Number(history.rows[0]?.count) > 0);
       await restartedClient.end();

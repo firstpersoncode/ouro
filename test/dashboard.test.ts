@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { AddressInfo } from "node:net";
-import { createMemoryDashboardStore } from "../src/app/dashboardStore.js";
+import { createMemoryDashboardStore } from "../src/store/dashboardStore.js";
 import { startApi } from "../src/app/api.js";
 import { createAuthenticator } from "../src/app/auth.js";
 

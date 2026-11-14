@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateConfig } from "../../src/config.js";
+import { validateConfig } from "../../src/cli/config.js";
 import { runSetupMigrations } from "../../src/app/provisioning.js";
 import {
   makeTempDirs,
@@ -42,13 +42,9 @@ test("local setup migration runner applies all migrations on first run and none 
     });
     assert.deepEqual(second, [], "second run should apply no migrations");
 
-    const history = dockerExecPsql(projectName, configDir, "SELECT id FROM migration_history ORDER BY id;")
-      .trim()
-      .split("\n")
-      .filter(Boolean);
-    assert.ok(history.includes("0001_audit_and_outbox"));
-    assert.ok(history.includes("0002_documentation"));
-    assert.ok(history.includes("0003_messaging"));
+    const historyCount = dockerExecPsql(projectName, configDir, "SELECT count(*) FROM drizzle.__drizzle_migrations;")
+      .trim();
+    assert.ok(Number(historyCount) > 0);
   } finally {
     stopLocalPostgres(projectName, configDir);
   }

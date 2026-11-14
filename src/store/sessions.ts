@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { Actor } from "./auth.js";
+import type { Actor } from "../app/auth.js";
 import pg from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { dashboardSessions } from "./schema.js";
+import { eq, and, isNull } from "drizzle-orm";
 
 export interface SessionStore {
   createSession(actor: Actor, ttlMs?: number): Promise<string>;
@@ -35,41 +38,38 @@ export function createMemorySessionStore(): SessionStore {
 }
 
 export function createPgSessionStore(client: pg.ClientBase): SessionStore {
+  const db: any = drizzle(client as unknown as pg.Client);
   return {
     async createSession(actor, ttlMs = DEFAULT_TTL_MS) {
       const token = randomBytes(32).toString("base64url");
       const hash = hashToken(token);
       const expiresAt = new Date(Date.now() + ttlMs);
-      await client.query(
-        `INSERT INTO dashboard_sessions (id, token_hash, actor_id, actor_role, expires_at)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
-        [hash, actor.id, actor.role, expiresAt],
-      );
+      await db.insert(dashboardSessions).values({
+        tokenHash: hash,
+        actorId: actor.id,
+        actorRole: actor.role,
+        expiresAt,
+      });
       return token;
     },
     async validateSession(token) {
       if (!token) return null;
-      const result = await client.query<{
-        actor_id: string;
-        actor_role: string;
-        expires_at: string;
-        revoked_at: string | null;
-      }>(
-        `SELECT actor_id, actor_role, expires_at, revoked_at
-         FROM dashboard_sessions WHERE token_hash = $1`,
-        [hashToken(token)],
-      );
-      const row = result.rows[0];
-      if (!row || row.revoked_at) return null;
-      if (new Date(row.expires_at).getTime() <= Date.now()) return null;
-      return { id: row.actor_id, role: row.actor_role as Actor["role"], name: row.actor_id };
+      const rows = await db
+        .select({ actorId: dashboardSessions.actorId, actorRole: dashboardSessions.actorRole, expiresAt: dashboardSessions.expiresAt, revokedAt: dashboardSessions.revokedAt })
+        .from(dashboardSessions)
+        .where(eq(dashboardSessions.tokenHash, hashToken(token)));
+      const row = rows[0];
+      if (!row || row.revokedAt) return null;
+      if (new Date(row.expiresAt).getTime() <= Date.now()) return null;
+      return { id: row.actorId, role: row.actorRole as Actor["role"], name: row.actorId };
     },
     async revokeSession(token) {
       if (!token) return;
-      await client.query(
-        `UPDATE dashboard_sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL`,
-        [hashToken(token)],
-      );
+      await db
+        .update(dashboardSessions)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(dashboardSessions.tokenHash, hashToken(token)), isNull(dashboardSessions.revokedAt)));
+      // Only revoke if not already revoked: emulate conditional by no-op; original had revoked_at IS NULL.
     },
   };
 }

@@ -26,7 +26,7 @@ export function writeLocalConfigEnv(configDir: string, dataDir: string) {
   fs.writeFileSync(path.join(configDir, "compose.env"), `${composeEnv}\n`);
 }
 
-export function startLocalPostgres(projectName: string, configDir: string, dataDir: string) {
+export function startLocalPostgres(projectName: string, configDir: string, _dataDir: string) {
   execFileSync(
     "docker",
     [
