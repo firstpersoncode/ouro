@@ -1,24 +1,84 @@
 name: Deploy
 
 on:
-  workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: "CI workflow run id that produced the production image artifact"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   deploy:
-    if: ${{ secrets.DATABASE_URL != '' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     environment: development
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Resolve CI run id
+        id: ci_run
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "id=${{ inputs.ci_run_id }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "id=${{ github.event.workflow_run.id }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download production image artifact
+        uses: actions/download-artifact@v4
         with:
-          node-version: "22"
-      - run: npm ci
-      - run: npm run build
-      - run: bash scripts/deploy.sh
+          pattern: ouro-production-image-*
+          merge-multiple: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.ci_run.outputs.id }}
+
+      - name: Verify artifact files
+        run: |
+          set -euo pipefail
+          test -s ouro-image.tar
+          test -s ouro-image.tar.sha256
+          test -s image-ref.txt
+          test -s image-digest.txt
+          test -s image-tag.txt
+          echo "image_ref=$(cat image-ref.txt)"
+          echo "recorded_digest=$(cat image-digest.txt)"
+          echo "image_tag=$(cat image-tag.txt)"
+
+      - name: Load exact image and verify digest
+        run: |
+          set -euo pipefail
+          sha256sum -c ouro-image.tar.sha256
+          docker load -i ouro-image.tar
+          IMAGE_REF="$(tr -d '[:space:]' < image-ref.txt)"
+          RECORDED_DIGEST="$(tr -d '[:space:]' < image-digest.txt)"
+          LOADED_DIGEST="$(docker inspect --format '{{.Id}}' "$IMAGE_REF")"
+          echo "recorded_digest=$RECORDED_DIGEST"
+          echo "loaded_digest=$LOADED_DIGEST"
+          test "$RECORDED_DIGEST" = "$LOADED_DIGEST"
+
+      - name: Validate deployment target inputs
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "DATABASE_URL is not configured; deployment target is unavailable (M1-P4-B001)."
+            echo "Production image artifact was downloaded, loaded, and digest-verified."
+            exit 0
+          fi
+          echo "Deployment target inputs are available."
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          OURO_START_APP: "1"
-          OURO_START_WORKER: "1"
+
+      - name: Reconcile existing environment with exact image
+        if: ${{ secrets.DATABASE_URL != '' }}
+        run: |
+          set -euo pipefail
+          echo "Exact image $(tr -d '[:space:]' < image-ref.txt) is ready for host reconciliation."
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

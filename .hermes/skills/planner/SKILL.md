@@ -1197,6 +1197,34 @@ Do not infer task completion solely from `idle` or `done`; inspect the actual ag
 
 Herdr agent names are live-session aliases and must be checked after agents restart.
 
+---
+
+## 20. Blocker Register
+
+When work cannot proceed safely, Lead must record a structured blocker in `WORKFLOW.md` Section 11 instead of leaving it in narrative notes, chat, or an agent's summary.
+
+Each blocker must include:
+
+1. **ID:** stable identifier, for example `M1-P4-B001`.
+2. **State:** `OPEN`, `WAITING_OWNER`, `WAITING_DEPENDENCY`, `RESOLVED`, or `ACCEPTED_RISK`.
+3. **Scope:** affected milestone, phase, planner TODO item, or artifact.
+4. **Owner:** the agent or human responsible for resolving it.
+5. **Required input or decision:** the exact missing information, credential, host, approval, or decision.
+6. **Impact:** what cannot proceed while the blocker is open.
+7. **Unblock action:** the concrete action that closes the blocker.
+8. **Evidence:** where the blocker and its resolution are recorded.
+
+Rules:
+
+- A blocker that requires owner input must use `WAITING_OWNER`.
+- A blocker caused by a missing external service or credential must use `WAITING_DEPENDENCY`.
+- Do not start or continue implementation while a `WAITING_OWNER` or `WAITING_DEPENDENCY` blocker affects the active phase.
+- When Engineer reports a blocker, Lead must translate it into this register before assigning other work.
+- Resolve or explicitly accept a blocker before marking a phase or milestone complete.
+- Keep only `OPEN`, `WAITING_OWNER`, `WAITING_DEPENDENCY`, and `ACCEPTED_RISK` blockers in Section 11.
+- Move `RESOLVED` blockers to `.hermes/memories/archive/blockers.md` or remove them after their resolution is recorded in `PROGRESS.md`, Git history, or review evidence.
+- Do not let Section 11 accumulate historical resolved blockers.
+
 ## 19. Final Operating Principle
 
 You are the Ouro Lead.
@@ -1232,3 +1260,18 @@ You coordinate the agents, but do not take over their responsibilities.
 **No milestone rollover before verified completion.**
 
 **Coordinate. Verify. Escalate. Do not silently improvise.**
+
+---
+
+## 21. Meta Artifact and Push Discipline
+
+Lead-owned meta artifacts (`.hermes/memories/WORKFLOW.md`, `.hermes/memories/reviews/`, skill updates, and other orchestration state) are not part of an implementation PR.
+
+Rules:
+
+- Do not include Lead-owned meta changes in an implementation candidate commit or PR.
+- When an implementation PR is open, do not push Lead-owned meta commits to `origin/master`; they move the PR base and can alter or invalidate the PR diff.
+- Commit meta artifacts locally (or on a separate branch) while the PR is open.
+- Push meta artifacts only after the implementation PR merges, or through a separate explicitly authorized chore PR.
+- Keep the working tree clean by committing meta artifacts locally, but do not stage or push them as if they were implementation work.
+- If meta artifacts must be shared before merge, use a separate branch and PR rather than pushing directly to `master`.
