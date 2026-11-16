@@ -1,3 +1,6 @@
+ARG GIT_SHA=unknown
+ARG VERSION=0.1.0
+
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./
@@ -10,6 +13,12 @@ COPY drizzle ./drizzle
 RUN npm run build
 
 FROM node:22-alpine
+ARG GIT_SHA=unknown
+ARG VERSION=0.1.0
+LABEL org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.title="ouro" \
+      org.opencontainers.image.description="Ouro control plane application and worker"
 WORKDIR /app
 ENV NODE_ENV=production
 ENV OURO_API_URL=http://127.0.0.1:3001
